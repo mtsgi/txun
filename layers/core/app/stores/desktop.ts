@@ -277,11 +277,14 @@ export const useDesktopStore = defineStore('desktop', {
         }
       }
 
-      const id = `window-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const id = `window-${crypto.randomUUID()}`
       const zIndex = this.nextZIndex++
-      const cascadeCount = this.windows.filter(
-        w => w.appId === app.id && w.virtualDesktopId === this.activeVirtualDesktopId
-      ).length
+      let cascadeCount = 0
+      for (const w of this.windows) {
+        if (w.appId === app.id && w.virtualDesktopId === this.activeVirtualDesktopId) {
+          cascadeCount++
+        }
+      }
       const offset = (cascadeCount % 8) * 30
 
       this.windows.push({
@@ -753,7 +756,7 @@ export const useDesktopStore = defineStore('desktop', {
      * @param name - フォルダー表示名
      */
     createLauncherFolder(name: string): void {
-      const id = `folder-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const id = `folder-${crypto.randomUUID()}`
       this.launcherFolders.push({ id, name, appIds: [] })
     },
 
