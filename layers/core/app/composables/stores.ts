@@ -1,5 +1,5 @@
 // Pinia ストアと型を composables/ 経由で re-export し、Nuxt auto-import に載せる。
-// @pinia/nuxt はレイヤーの app/stores/ を自動スキャンしないため、このファイルが必要。
+// レイヤーのストア自動走査に対応する前の @pinia/nuxt でも同じ名前を利用できる。
 export { useDesktopStore } from '../stores/desktop'
 export type { WindowState, VirtualDesktop, AppMeta, DesktopState, AppFont } from '../stores/desktop'
 
