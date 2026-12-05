@@ -36,11 +36,6 @@ export default defineNuxtConfig({
 
   ssr: false,
 
-  pinia: {
-    // レイヤーのストアは既存の composables 経由で自動インポートする。
-    storesDirs: []
-  },
-
   devtools: {
     enabled: true
   },
@@ -109,5 +104,10 @@ export default defineNuxtConfig({
       useCookie: true
     },
     strategy: 'no_prefix'
+  },
+
+  pinia: {
+    // レイヤーのストアは既存の composables 経由で自動インポートする。
+    storesDirs: []
   }
 })
