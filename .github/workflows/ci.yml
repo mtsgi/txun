@@ -29,3 +29,9 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test:unit -- --run
+
+      - name: Nuxt integration tests
+        run: npm run test:nuxt -- --run
