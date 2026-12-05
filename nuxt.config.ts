@@ -87,6 +87,7 @@ export default defineNuxtConfig({
   },
 
   fonts: {
+    throwOnError: false,
     families: [
       { name: 'Inter', provider: 'google' },
       { name: 'Poppins', provider: 'google' },
