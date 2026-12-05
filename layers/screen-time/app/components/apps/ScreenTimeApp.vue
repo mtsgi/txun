@@ -40,6 +40,9 @@ function formatTime(sec: number): string {
   return t('apps.screenTime.minutes', { m })
 }
 
+/** アプリIDからアプリ情報へのマップ */
+const appMap = computed(() => new Map(desktopStore.apps.map(app => [app.id, app])))
+
 /** アプリ一覧を使用時間の降順に返す（0 秒のアプリは除外） */
 function sortedAppUsage(appsRecord: Record<string, number>) {
   return Object.entries(appsRecord)
@@ -48,7 +51,7 @@ function sortedAppUsage(appsRecord: Record<string, number>) {
     .map(([appId, seconds]) => ({
       appId,
       seconds,
-      meta: desktopStore.apps.find(a => a.id === appId)
+      meta: appMap.value.get(appId)
     }))
 }
 
@@ -58,13 +61,14 @@ const maxTodaySeconds = computed(() => sortedTodayApps.value[0]?.seconds ?? 1)
 const maxSelectedSeconds = computed(() => sortedSelectedApps.value[0]?.seconds ?? 1)
 
 /** すべての登録アプリを制限設定付きで返す */
-const appsWithLimits = computed(() =>
-  desktopStore.apps.map(app => ({
+const appsWithLimits = computed(() => {
+  const limitMap = new Map(screenTimeStore.limits.map(l => [l.appId, l]))
+  return desktopStore.apps.map(app => ({
     app,
-    limit: screenTimeStore.limits.find(l => l.appId === app.id),
+    limit: limitMap.get(app.id),
     usedSeconds: screenTimeStore.todayRecord.apps[app.id] ?? 0
   }))
-)
+})
 
 // ---- 制限設定ダイアログ ----
 const limitDialog = ref(false)
