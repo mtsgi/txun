@@ -116,8 +116,10 @@ export default defineNuxtConfig({
 
 ## このリポジトリでの開発
 
+Node.js と npm は `package.json` の `volta` に記載のバージョンを使用します。
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 

@@ -238,7 +238,7 @@ export async function readGitObject(
     return { type, size, content }
   } catch (error) {
     console.error(`Error reading git object ${sha}:`, error)
-    throw new Error(`Failed to read git object ${sha}`)
+    throw new Error(`Failed to read git object ${sha}`, { cause: error })
   }
 }
 
