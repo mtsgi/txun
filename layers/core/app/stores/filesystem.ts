@@ -449,12 +449,35 @@ export const useFileSystemStore = defineStore('filesystem', () => {
         const entry: FileSystemEntry = { mountId: target.mountId, path, name, kind: child.kind }
         if (child.kind === 'file') {
           const file = await (child as FileSystemFileHandle).getFile()
+          if (file.type) entry.mime = file.type
           entry.size = file.size
           entry.lastModified = file.lastModified
         }
         entries.push(entry)
       }
       return entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1)
+    })
+  }
+
+  /** 内容を読まずに対象の種別とブラウザが提供するメタデータを取得する。 */
+  async function stat(target: FileRef): Promise<FileSystemEntry> {
+    return await withErrors(target, async () => {
+      const path = checkedPath(target)
+      if (path === '/') {
+        await rootFor(target.mountId)
+        return { ...target, path, kind: 'directory', name: '' }
+      }
+      const { parent, name } = await parentEntry(target)
+      const handle = await findEntry(parent, name)
+      if (!handle) throw new DesktopFileSystemError('NOT_FOUND', 'Entry does not exist', path)
+      const entry: FileSystemEntry = { ...target, path, name, kind: handle.kind }
+      if (handle.kind === 'file') {
+        const file = await (handle as FileSystemFileHandle).getFile()
+        if (file.type) entry.mime = file.type
+        entry.size = file.size
+        entry.lastModified = file.lastModified
+      }
+      return entry
     })
   }
 
@@ -672,7 +695,7 @@ export const useFileSystemStore = defineStore('filesystem', () => {
   return {
     mounts, isRestored, isRequesting, isOpfsSupported, isExternalSupported, internalError, externalError, persistence,
     restoreMounts, refreshPersistence, requestPersistence, estimateStorage, createDrive, renameDrive, addMount,
-    requestMountPermission, removeMount, listDirectory, readFileBlob, readTextFile, writeFile, writeTextFile, mkdir, touch,
+    requestMountPermission, removeMount, listDirectory, stat, readFileBlob, readTextFile, writeFile, writeTextFile, mkdir, touch,
     deleteEntry, exists, copy, move, rename, measureDrive, subscribe
   }
 })

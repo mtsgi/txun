@@ -10,6 +10,16 @@ export default defineNuxtPlugin(() => {
     component: 'AppsVideoPlayer',
     defaultWidth: 800,
     defaultHeight: 560,
-    category: 'media'
+    category: 'media',
+    intents: [
+      {
+        actions: ['open', 'play'],
+        kind: 'file',
+        extensions: ['mp4', 'webm', 'ogg', 'm4v', 'ogv', 'mov', 'mkv'],
+        mimeTypes: ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-matroska'],
+        priority: 10,
+        window: 'new'
+      }
+    ]
   })
 })

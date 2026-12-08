@@ -10,6 +10,16 @@ export default defineNuxtPlugin(() => {
     component: 'AppsImageViewer',
     defaultWidth: 700,
     defaultHeight: 550,
-    category: 'media'
+    category: 'media',
+    intents: [
+      {
+        actions: ['open', 'view'],
+        kind: 'file',
+        extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif'],
+        mimeTypes: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml', 'image/bmp', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/avif'],
+        window: 'new',
+        batch: true
+      }
+    ]
   })
 })

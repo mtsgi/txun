@@ -13,6 +13,8 @@ const props = defineProps<{
 }>()
 
 const store = useDesktopStore()
+const retained = computed(() => store.windows.filter(win => store.apps.some(app => app.id === win.appId && app.intents?.length)))
+const visibleLegacy = computed(() => store.visibleWindows.filter(win => !retained.value.includes(win)))
 
 /** Map AppMeta.component name → resolved Vue component (or fallback div) */
 function getAppComponent(win: WindowState) {
@@ -31,6 +33,29 @@ const desktopSlideTransition = computed(() => {
 
 <template>
   <div class="window-container">
+    <TransitionGroup
+      name="window"
+      tag="div"
+      class="vdesktop-window-layer window-layer"
+    >
+      <DesktopAppWindow
+        v-for="win in retained"
+        v-show="win.virtualDesktopId === store.activeVirtualDesktopId && !win.isMinimized"
+        :key="win.id"
+        class="window-pointer"
+        :window="win"
+        :screen-width="screenWidth"
+        :screen-height="screenHeight"
+        :taskbar-height="taskbarHeight"
+        :taskbar-insets="taskbarInsets"
+        :is-mobile="props.isMobile"
+      >
+        <component
+          :is="getAppComponent(win)"
+          :window-id="win.id"
+        />
+      </DesktopAppWindow>
+    </TransitionGroup>
     <Transition :name="desktopSlideTransition">
       <div
         :key="store.activeVirtualDesktopId"
@@ -42,7 +67,7 @@ const desktopSlideTransition = computed(() => {
           class="window-layer"
         >
           <DesktopAppWindow
-            v-for="win in store.visibleWindows"
+            v-for="win in visibleLegacy"
             :key="win.id"
             class="window-pointer"
             :window="win"

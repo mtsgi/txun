@@ -20,6 +20,7 @@ export function useFileSystem() {
     estimateStorage: store.estimateStorage,
     measureDrive: store.measureDrive,
     listDirectory: store.listDirectory,
+    stat: store.stat,
     readTextFile: store.readTextFile,
     readFileBlob: store.readFileBlob,
     writeTextFile: store.writeTextFile,

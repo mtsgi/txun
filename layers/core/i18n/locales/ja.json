@@ -1,6 +1,29 @@
 {
   "core": {
     "desktop": {
+      "intent": {
+        "chooseTitle": "アプリを選択",
+        "matches": "推奨アプリ",
+        "others": "その他のアプリ",
+        "unsupported": "選択したアプリはこの形式に対応していない可能性があります。",
+        "once": "今回のみ",
+        "always": "常に使用",
+        "noCandidate": "この操作を受け付けるアプリがありません。",
+        "failed": "選択した対象を開けませんでした。",
+        "saveFailed": "既定のアプリ設定を保存できませんでした。",
+        "action": {
+          "open": "開く",
+          "view": "表示",
+          "edit": "編集",
+          "play": "再生"
+        },
+        "kind": {
+          "file": "ファイル",
+          "directory": "フォルダ",
+          "text": "テキスト",
+          "url": "URL"
+        }
+      },
       "window": {
         "minimize": "最小化",
         "maximize": "最大化",

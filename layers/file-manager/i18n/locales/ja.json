@@ -6,6 +6,7 @@
       "items": "項目",
       "open": "開く",
       "openInNewTab": "新しいタブで開く",
+      "openInApp": "{app} で開く",
       "openWith": "別のアプリで開く",
       "selectApp": "アプリを選択して開く",
       "selectAppDesc": "このファイルを開くアプリケーションを選択してください：",

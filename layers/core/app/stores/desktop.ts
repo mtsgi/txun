@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import type { IntentRule } from '../utils/intent'
 import { clampPosition } from '../utils/window-manager'
 import type { TaskbarInsets } from '../utils/window-manager'
 
@@ -78,6 +79,8 @@ export interface AppMeta {
   multiInstance?: boolean
   /** アプリのカテゴリ（任意） */
   category?: string
+  /** Layer が宣言する Intent 受信能力。 */
+  intents?: readonly IntentRule[]
 }
 
 /** アプリ全体で使用するフォント種別 */
@@ -260,8 +263,8 @@ export const useDesktopStore = defineStore('desktop', {
      * @param options - ウィンドウ状態の初期値上書き（任意）
      * @returns 生成したウィンドウの ID
      */
-    openWindow(app: AppMeta, options?: Partial<WindowState>): string {
-      if (app.multiInstance === false) {
+    openWindow(app: AppMeta, options?: Partial<WindowState>, forceNew = false): string {
+      if (!forceNew && app.multiInstance === false) {
         const existing = this.windows.find(
           w => w.appId === app.id && w.virtualDesktopId === this.activeVirtualDesktopId
         )

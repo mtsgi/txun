@@ -113,3 +113,25 @@ export async function registerInitialPersistRequest(): Promise<boolean> {
   })
   return first
 }
+
+/** 既存の state ストアから指定した設定だけを取得する。 */
+export async function loadFilesystemState<T>(key: string): Promise<T | undefined> {
+  if (typeof indexedDB === 'undefined') return
+  const row = await withStore(STATE_STORE, 'readonly', store => store.get(key))
+  return row?.value as T | undefined
+}
+
+/** 同じ IndexedDB トランザクション内で設定を読み、更新する。 */
+export async function updateFilesystemState<T>(key: string, update: (previous: T | undefined) => T): Promise<T> {
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is not available')
+  let value!: T
+  await withStore(STATE_STORE, 'readwrite', (store) => {
+    const request = store.get(key)
+    request.onsuccess = () => {
+      value = update(request.result?.value as T | undefined)
+      store.put({ key, value })
+    }
+    return request
+  })
+  return value
+}

@@ -1,6 +1,29 @@
 {
   "core": {
     "desktop": {
+      "intent": {
+        "chooseTitle": "Choose an app",
+        "matches": "Recommended apps",
+        "others": "Other apps",
+        "unsupported": "The selected app may not support this format.",
+        "once": "Just once",
+        "always": "Always use",
+        "noCandidate": "No app is available for this action.",
+        "failed": "Could not open the selected target.",
+        "saveFailed": "Could not save the default app settings.",
+        "action": {
+          "open": "Open",
+          "view": "View",
+          "edit": "Edit",
+          "play": "Play"
+        },
+        "kind": {
+          "file": "Files",
+          "directory": "Folders",
+          "text": "Text",
+          "url": "URLs"
+        }
+      },
       "window": {
         "minimize": "Minimize",
         "maximize": "Maximize",

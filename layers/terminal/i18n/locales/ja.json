@@ -15,6 +15,7 @@
       "mountNotFound": "作業ディレクトリが見つかりません: {target}",
       "emptyDirectory": "ディレクトリは空です",
       "usage": {
+        "intent": "使い方 intent ACTION TARGET...",
         "use": "usage: use [mountId | mountName]",
         "cat": "usage: cat [path]",
         "mkdir": "usage: mkdir [path]",
@@ -26,6 +27,8 @@
         "kill": "usage: kill [windowId | appId]"
       },
       "result": {
+        "intent": "対象をアプリに渡しました。",
+        "intentCancelled": "起動をキャンセルしました。",
         "mkdir": "ディレクトリを作成しました: {path}",
         "touch": "ファイルを作成しました: {path}",
         "rm": "削除しました: {path}",
@@ -50,6 +53,7 @@
         "noActiveWindows": "起動中のウィンドウはありません。"
       },
       "help": {
+        "intent": "ファイル、フォルダ、URL に対して Intent を実行",
         "title": "利用可能なコマンド:",
         "help": "このヘルプを表示",
         "echo": "メッセージを表示",

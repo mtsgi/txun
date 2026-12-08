@@ -1,6 +1,9 @@
 {
   "apps": {
     "browser": {
+      "localPreview": "Local preview of {name}",
+      "previewFailed": "Could not read the local HTML file.",
+      "unsupportedPreview": "Browser accepts HTTP(S) URLs and HTML files.",
       "name": "Browser",
       "addressBar": "Enter URL",
       "back": "Back",

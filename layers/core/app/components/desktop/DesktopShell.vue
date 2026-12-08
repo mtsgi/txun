@@ -572,6 +572,7 @@ onUnmounted(() => {
     <!-- File Dialog -->
     <DesktopFileDialog />
     <DesktopWindowDialog />
+    <DesktopIntentChooser />
 
     <!-- Clipboard History Popup -->
     <DesktopClipboardHistory />

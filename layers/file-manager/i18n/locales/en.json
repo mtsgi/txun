@@ -6,6 +6,7 @@
       "items": "items",
       "open": "Open",
       "openInNewTab": "Open in New Tab",
+      "openInApp": "Open in {app}",
       "openWith": "Open with...",
       "selectApp": "Select Application",
       "selectAppDesc": "Select an application to open this file:",

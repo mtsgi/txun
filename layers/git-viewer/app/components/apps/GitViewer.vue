@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import {
   isGitRepository,
@@ -21,6 +22,8 @@ import {
 } from '../../utils/diff-helper'
 
 const props = defineProps<{ windowId: string }>()
+const intentStore = useIntentStore()
+const startsWithIntent = intentStore.hasPending(props.windowId)
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
@@ -257,9 +260,16 @@ onMounted(async () => {
   await fileSystem.restoreMounts()
   await scanMountsForGitRepos()
 
-  if (typeof win.value?.args?.path !== 'string' && availableRepos.value.length === 1) {
+  if (!startsWithIntent && typeof win.value?.args?.path !== 'string' && availableRepos.value.length === 1) {
     const repo = availableRepos.value[0]
     if (repo) await loadRepository(repo.path, repo.mountId)
+  }
+})
+
+useAppIntent(props.windowId, async ({ items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind === 'directory') await loadRepository(item.ref.path, item.ref.mountId)
   }
 })
 
