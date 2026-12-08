@@ -10,15 +10,7 @@ export { useCameraStore } from '../stores/camera'
 export type { CameraDevice, CameraCapabilities, CameraSettings, CameraConstraints, CameraState } from '../stores/camera'
 
 export { useFileSystemStore } from '../stores/filesystem'
-export type {
-  FileSystemMount,
-  FileSystemEntry,
-  FileSystemPermissionState,
-  FileSystemErrorCode,
-  FileSystemState,
-  DesktopFileSystemError
-} from '../stores/filesystem'
-
+export { useWindowDialogStore } from '../stores/window-dialog'
 export { useFileDialogStore } from '../stores/file-dialog'
 export type { FileDialogOptions, FileDialogResult } from '../stores/file-dialog'
 

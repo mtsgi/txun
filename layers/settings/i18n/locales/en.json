@@ -141,7 +141,23 @@
       "shortcutsConflict": "Conflicts with \"{action}\"",
       "shortcutsCatDesktop": "Desktop & Task View",
       "shortcutsCatSystem": "System",
-      "shortcutsCatWindow": "Window Operations"
+      "shortcutsCatWindow": "Window Operations",
+      "defaultDrive": "Default",
+      "storageUsage": "Storage usage",
+      "internalFileSizes": "File sizes by internal drive",
+      "originEstimate": "Estimated storage usage and quota for this site",
+      "originUsed": "Used",
+      "estimateUnavailable": "Storage estimate is unavailable.",
+      "storagePersistence": "Storage persistence",
+      "persistenceHint": "Clearing site data in the browser can delete files even when persistent storage is granted.",
+      "requestPersistence": "Request persistent storage",
+      "persistence": {
+        "unknown": "Checking",
+        "unsupported": "This browser does not support persistent storage.",
+        "persisted": "Persistent storage granted",
+        "best-effort": "Persistent storage has not been granted",
+        "error": "Could not determine persistence status."
+      }
     }
   }
 }

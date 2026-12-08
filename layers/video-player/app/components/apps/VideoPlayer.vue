@@ -1,9 +1,11 @@
 <script setup lang="ts">
-defineProps<{ windowId: string }>()
+const props = defineProps<{ windowId: string }>()
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
+const desktop = useDesktopStore()
+const launchArgs = computed(() => desktop.windows.find(window => window.id === props.windowId)?.args)
 
 const VIDEO_EXTENSIONS = new Set([
   '.mp4', '.webm', '.mov', '.m4v', '.ogg', '.ogv', '.mkv', '.avi'
@@ -78,7 +80,7 @@ async function addVideoFromPath(path: string, mountId: string, autoPlay = false)
   }
 
   try {
-    const blob = await fileSystem.readFileBlob(path, mountId)
+    const blob = await fileSystem.readFileBlob({ path, mountId })
     const url = URL.createObjectURL(blob)
     const nextIndex = videos.value.length
     videos.value.push({
@@ -128,7 +130,7 @@ async function triggerAddDirectory(): Promise<void> {
   if (res && !Array.isArray(res)) {
     isLoadingEntries.value = true
     try {
-      const list = await fileSystem.listDirectory(res.path, res.mountId)
+      const list = await fileSystem.listDirectory(res)
       const candidates = list.filter(entry => entry.kind === 'file' && isVideoPath(entry.path))
       for (const entry of candidates) {
         await addVideoFromPath(entry.path, res.mountId)
@@ -346,9 +348,14 @@ onMounted(() => {
   if (videoRef.value) {
     videoRef.value.volume = volume.value
   }
-
-  void fileSystem.restoreMounts()
 })
+
+watch(launchArgs, async (args) => {
+  await fileSystem.restoreMounts()
+  if (typeof args?.path !== 'string') return
+  const mountId = typeof args.mountId === 'string' ? args.mountId : fileSystem.defaultMountId
+  await addVideoFromPath(args.path, mountId)
+}, { immediate: true })
 
 onBeforeUnmount(() => {
   for (const item of videos.value) {

@@ -124,6 +124,24 @@ describe('Clipboard system (useClipboardStore & useClipboard)', () => {
       expect(store.history.length).toBe(1)
       expect(store.history[0]?.content).toBe('Keep me')
     })
+
+    it('clears only captured unpinned entries and preserves entries copied or pinned during confirmation', () => {
+      const store = useClipboardStore()
+      const pinnedLater = store.copyText('Pinned later')
+      const gone = store.copyText('Already removed')
+      store.copyText('Delete me')
+      store.copyText('Copy again')
+      const targets = new Set(store.history)
+
+      store.removeEntry(gone.id)
+      store.togglePin(pinnedLater.id)
+      store.copyText('Copy again')
+      const recent = store.copyText('New since confirmation')
+      store.clearHistory(true, targets)
+
+      expect(store.history.map(entry => entry.content)).toEqual(['New since confirmation', 'Copy again', 'Pinned later'])
+      expect(store.lastCopiedEntryId).toBe(recent.id)
+    })
   })
 
   describe('Filtering and Search query', () => {

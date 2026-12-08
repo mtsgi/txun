@@ -4,11 +4,12 @@ import type { ClipboardEntry } from '#layers/txunos-core/app/stores/clipboard'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import { useDesktopNotification } from '#layers/txunos-core/app/composables/useDesktopNotification'
 
-defineProps<{ windowId?: string }>()
+const props = defineProps<{ windowId: string }>()
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const clipboardStore = useClipboardStore()
+const { confirmClearHistory } = useClipboard()
 const desktopStore = useDesktopStore()
 
 const selectedEntryId = ref<string | null>(null)
@@ -90,10 +91,17 @@ function handleDelete(entry: ClipboardEntry) {
   notify(t('apps.clipboard.deletedToast'), { type: 'info' })
 }
 
-function handleClearAll() {
-  if (confirm(t('apps.clipboard.clearConfirm'))) {
-    clipboardStore.clearHistory(true)
+async function handleClearAll(): Promise<void> {
+  const title = t('apps.clipboard.clearAll')
+  if (!await confirmClearHistory({
+    windowId: props.windowId,
+    title,
+    description: t('apps.clipboard.clearConfirm'),
+    confirmLabel: title
+  })) return
+  if (selectedEntryId.value && !clipboardStore.history.some(entry => entry.id === selectedEntryId.value)) {
     selectedEntryId.value = null
+    mobileActiveView.value = 'list'
   }
 }
 

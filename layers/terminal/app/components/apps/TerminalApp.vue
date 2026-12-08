@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { DesktopFileSystemError, type FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
+import type { FileRef } from '#layers/txunos-core/app/stores/filesystem'
+import { findTerminalDrive, quoteTerminal, terminalFileRef, tokenizeTerminal, transferTerminalArgs } from '../../utils/terminal-path'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 
 const props = defineProps<{ windowId: string }>()
@@ -48,60 +49,37 @@ const mountOptions = computed(() =>
   }))
 )
 
-const selectedMountId = computed({
-  get: (): string => fileSystem.activeMountId.value ?? '',
-  set: (mountId: string) => {
-    void fileSystem.setActiveMount(mountId || null)
-  }
-})
+const launchArgs = desktopStore.windows.find(window => window.id === props.windowId)?.args
+const selectedMountId = ref(typeof launchArgs?.mountId === 'string' ? launchArgs.mountId : fileSystem.defaultMountId)
+let selectionVersion = 0
+watch(selectedMountId, () => {
+  selectionVersion += 1
+}, { flush: 'sync' })
+const selectedMount = computed(() => fileSystem.mounts.value.find(mount => mount.id === selectedMountId.value))
+const formatFsError = useFileSystemMessages()
 
 function getCwd(mountId: string): string {
   return cwdByMount.value[mountId] ?? '/'
 }
 
-function setCwd(mountId: string, path: string): void {
-  const normalized = fileSystem.resolvePath('/', path)
-  cwdByMount.value = {
-    ...cwdByMount.value,
-    [mountId]: normalized
-  }
+function resolveTargetPath(rawPath = '.', mountId = selectedMountId.value): FileRef {
+  return terminalFileRef(rawPath, { mountId, path: getCwd(mountId) }, fileSystem.mounts.value)
 }
 
-function ensureCwdForActiveMount(): void {
-  const mountId = fileSystem.activeMountId.value
-  if (!mountId) return
-  if (!cwdByMount.value[mountId]) {
-    setCwd(mountId, '/')
-  }
+function displayPath(target: FileRef): string {
+  const mount = fileSystem.mounts.value.find(item => item.id === target.mountId)
+  return `${mount?.name ?? target.mountId}:${target.path}`
 }
 
-function requireMountId(): string {
-  const mountId = fileSystem.activeMountId.value
-  if (!mountId) {
-    throw new DesktopFileSystemError('NO_MOUNT', t('apps.terminal.error.noMount'))
-  }
-  ensureCwdForActiveMount()
-  return mountId
-}
-
-function resolveTargetPath(mountId: string, rawPath?: string): string {
-  const cwd = getCwd(mountId)
-  return fileSystem.resolvePath(cwd, rawPath ?? '.')
-}
-
-function formatFsError(error: unknown): string {
-  if (error instanceof DesktopFileSystemError) {
-    if (error.code === 'UNSUPPORTED') return t('apps.terminal.error.unsupported')
-    if (error.code === 'NO_MOUNT') return t('apps.terminal.error.noMount')
-    if (error.code === 'NOT_FOUND') return t('apps.terminal.error.notFound', { path: error.path ?? '' })
-    if (error.code === 'NOT_DIRECTORY') return t('apps.terminal.error.notDirectory', { path: error.path ?? '' })
-    if (error.code === 'NOT_FILE') return t('apps.terminal.error.notFile', { path: error.path ?? '' })
-    if (error.code === 'PERMISSION_DENIED') return t('apps.terminal.error.permissionDenied')
-    if (error.code === 'INVALID_PATH') return t('apps.terminal.error.invalidPath')
-    return error.message
-  }
-  if (error instanceof Error) return error.message
-  return t('apps.terminal.error.general')
+async function transfer(kind: 'cp' | 'mv', args: string[]): Promise<string> {
+  const { paths, overwrite } = transferTerminalArgs(args)
+  const [from, to] = paths
+  if (paths.length !== 2 || from === undefined || to === undefined) return t(`apps.terminal.usage.${kind}`)
+  const source = resolveTargetPath(from)
+  const target = resolveTargetPath(to)
+  const run = kind === 'cp' ? fileSystem.copy : fileSystem.move
+  await run(source, target, { overwrite })
+  return t(`apps.terminal.result.${kind}`, { from: displayPath(source), to: displayPath(target) })
 }
 
 async function handleAddMount(): Promise<void> {
@@ -109,7 +87,7 @@ async function handleAddMount(): Promise<void> {
   try {
     const mount = await fileSystem.addMount()
     if (mount) {
-      ensureCwdForActiveMount()
+      selectedMountId.value = mount.id
       notify(t('apps.terminal.mountAdded', { name: mount.name }), { type: 'success' })
     }
   } catch (error) {
@@ -119,17 +97,8 @@ async function handleAddMount(): Promise<void> {
   }
 }
 
-const promptLabel = computed(() => {
-  const mountId = fileSystem.activeMountId.value
-  if (!mountId) return '$'
-  return `${getCwd(mountId)} $`
-})
-
-const mountLabel = computed(() => {
-  const active = fileSystem.activeMount.value
-  if (!active) return t('apps.terminal.noMount')
-  return `${active.name}:${getCwd(active.id)}`
-})
+const mountLabel = computed(() => displayPath(resolveTargetPath()))
+const promptLabel = computed(() => `${mountLabel.value} $`)
 
 const commands = computed<Record<string, CommandHandler>>(() => ({
   help: async () => [
@@ -146,8 +115,8 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     `  mkdir <path>  — ${t('apps.terminal.help.mkdir')}`,
     `  touch <path>  — ${t('apps.terminal.help.touch')}`,
     `  rm <path>     — ${t('apps.terminal.help.rm')}`,
-    `  mv <a> <b>    — ${t('apps.terminal.help.mv')}`,
-    `  cp <a> <b>    — ${t('apps.terminal.help.cp')}`,
+    `  mv [-f] <a> <b>    — ${t('apps.terminal.help.mv')}`,
+    `  cp [-f] <a> <b>    — ${t('apps.terminal.help.cp')}`,
     `  mounts        — ${t('apps.terminal.help.mounts')}`,
     `  use <mount>   — ${t('apps.terminal.help.use')}`,
     `  notify <msg>  — ${t('apps.terminal.help.notify')}`,
@@ -160,83 +129,60 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
   date: async () => new Date().toString(),
   whoami: async () => 'user@txunos',
   pwd: async () => {
-    const mountId = requireMountId()
-    return getCwd(mountId)
+    const target = resolveTargetPath()
+    if (!selectedMount.value?.available) return t('core.desktop.filesystem.unavailable')
+    return displayPath(target)
   },
   mounts: async () => {
-    if (fileSystem.mounts.value.length === 0) {
-      return t('apps.terminal.noMount')
-    }
+    if (!fileSystem.mounts.value.length) return t('apps.terminal.noMount')
     return fileSystem.mounts.value
-      .map(mount => `${fileSystem.activeMountId.value === mount.id ? '* ' : '  '}${mount.name} (${mount.id})`)
+      .map(mount => `${selectedMountId.value === mount.id ? '* ' : '  '}${mount.name} (${mount.id})`)
       .join('\n')
   },
   use: async (args) => {
     const query = args.join(' ').trim()
     if (!query) return t('apps.terminal.usage.use')
-    const mount = fileSystem.mounts.value.find(item => item.id === query || item.name === query)
-    if (!mount) return t('apps.terminal.mountNotFound', { target: query })
-    await fileSystem.setActiveMount(mount.id)
-    ensureCwdForActiveMount()
+    const mount = findTerminalDrive(fileSystem.mounts.value, query)
+    selectedMountId.value = mount.id
     return t('apps.terminal.mountChanged', { name: mount.name })
   },
   ls: async (args) => {
-    const mountId = requireMountId()
-    const target = resolveTargetPath(mountId, args[0])
-    const list = await fileSystem.listDirectory(target, mountId)
-    if (list.length === 0) return t('apps.terminal.emptyDirectory')
+    const list = await fileSystem.listDirectory(resolveTargetPath(args[0]))
+    if (!list.length) return t('apps.terminal.emptyDirectory')
     return list.map(entry => (entry.kind === 'directory' ? `${entry.name}/` : entry.name)).join('  ')
   },
   cd: async (args) => {
-    const mountId = requireMountId()
-    const target = resolveTargetPath(mountId, args[0] ?? '/')
-    await fileSystem.listDirectory(target, mountId)
-    setCwd(mountId, target)
+    const target = resolveTargetPath(args[0] ?? '/')
+    const version = selectionVersion
+    await fileSystem.listDirectory(target)
+    if (version !== selectionVersion) return ''
+    cwdByMount.value[target.mountId] = target.path
+    selectedMountId.value = target.mountId
     return ''
   },
-  cat: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.cat')
-    const mountId = requireMountId()
-    const target = resolveTargetPath(mountId, args[0])
-    return await fileSystem.readTextFile(target, mountId)
-  },
+  cat: async args => args[0] !== undefined
+    ? await fileSystem.readTextFile(resolveTargetPath(args[0]))
+    : t('apps.terminal.usage.cat'),
   mkdir: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.mkdir')
-    const mountId = requireMountId()
-    const target = resolveTargetPath(mountId, args[0])
-    await fileSystem.mkdir(target, mountId, true)
-    return t('apps.terminal.result.mkdir', { path: target })
+    if (args[0] === undefined) return t('apps.terminal.usage.mkdir')
+    const target = resolveTargetPath(args[0])
+    await fileSystem.mkdir(target)
+    return t('apps.terminal.result.mkdir', { path: displayPath(target) })
   },
   touch: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.touch')
-    const mountId = requireMountId()
-    const target = resolveTargetPath(mountId, args[0])
-    await fileSystem.touch(target, mountId)
-    return t('apps.terminal.result.touch', { path: target })
+    if (args[0] === undefined) return t('apps.terminal.usage.touch')
+    const target = resolveTargetPath(args[0])
+    await fileSystem.touch(target)
+    return t('apps.terminal.result.touch', { path: displayPath(target) })
   },
   rm: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.rm')
-    const mountId = requireMountId()
-    const target = resolveTargetPath(mountId, args[0])
-    await fileSystem.deleteEntry(target, mountId, true)
-    return t('apps.terminal.result.rm', { path: target })
+    if (args[0] === undefined) return t('apps.terminal.usage.rm')
+    const target = resolveTargetPath(args[0])
+    await fileSystem.deleteEntry(target, true)
+    return t('apps.terminal.result.rm', { path: displayPath(target) })
   },
-  mv: async (args) => {
-    if (args.length < 2) return t('apps.terminal.usage.mv')
-    const mountId = requireMountId()
-    const fromPath = resolveTargetPath(mountId, args[0])
-    const toPath = resolveTargetPath(mountId, args[1])
-    await fileSystem.move(fromPath, toPath, mountId)
-    return t('apps.terminal.result.mv', { from: fromPath, to: toPath })
-  },
-  cp: async (args) => {
-    if (args.length < 2) return t('apps.terminal.usage.cp')
-    const mountId = requireMountId()
-    const fromPath = resolveTargetPath(mountId, args[0])
-    const toPath = resolveTargetPath(mountId, args[1])
-    await fileSystem.copy(fromPath, toPath, mountId)
-    return t('apps.terminal.result.cp', { from: fromPath, to: toPath })
-  },
+  mv: async args => await transfer('mv', args),
+  cp: async args => await transfer('cp', args),
   clear: async () => '__CLEAR__',
   notify: async (args) => {
     const msg = args.join(' ') || t('apps.terminal.notificationDefault')
@@ -269,7 +215,7 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
       return t('apps.terminal.error.appNotFound', { id: appId })
     }
     const filePath = args[1]
-    const windowOptions = filePath ? { args: { path: filePath } } : undefined
+    const windowOptions = filePath === undefined ? undefined : { args: { ...resolveTargetPath(filePath) } }
     const winId = desktopStore.openWindow(app, windowOptions)
     return winId ? t('apps.terminal.result.open', { name: app.name }) : t('apps.terminal.error.openFailed')
   },
@@ -298,22 +244,23 @@ async function execute(cmd: string): Promise<void> {
   inputHistory.value.unshift(trimmed)
   historyIdx.value = -1
 
-  const [name = '', ...args] = trimmed.split(/\s+/)
-  const handler = commands.value[name ?? '']
   let output: string
   let success = true
   const startTime = Date.now()
+  const currentCwd = mountLabel.value
 
-  if (!handler) {
-    output = t('apps.terminal.commandNotFound', { name })
-    success = false
-  } else {
-    try {
-      output = await handler(args)
-    } catch (error) {
-      output = formatFsError(error)
+  try {
+    const [name = '', ...args] = tokenizeTerminal(cmd).map(token => token.value)
+    const handler = Object.hasOwn(commands.value, name) ? commands.value[name] : undefined
+    if (!handler) {
+      output = t('apps.terminal.commandNotFound', { name })
       success = false
+    } else {
+      output = await handler(args)
     }
+  } catch (error) {
+    output = formatFsError(error)
+    success = false
   }
 
   const duration = Date.now() - startTime
@@ -322,8 +269,6 @@ async function execute(cmd: string): Promise<void> {
     history.value = []
   } else {
     const entryId = `entry-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    const activeMountId = fileSystem.activeMountId.value
-    const currentCwd = activeMountId ? getCwd(activeMountId) : ''
     history.value.push({
       id: entryId,
       input: trimmed,
@@ -342,110 +287,62 @@ async function execute(cmd: string): Promise<void> {
   })
 }
 
-const pathSuggestions = ref<{ name: string, description: string, syntax: string }[]>([])
-let lastSuggestionsInput = ''
+interface Suggestion {
+  name: string
+  description: string
+  syntax: string
+  continuePath?: boolean
+}
 
-watch(inputLine, async (newVal) => {
-  const trimmed = newVal.trim()
-  if (!trimmed) {
-    pathSuggestions.value = []
-    return
+const pathSuggestions = ref<Suggestion[]>([])
+const pathCommands = ['cd', 'cat', 'ls', 'rm', 'mv', 'cp', 'touch', 'mkdir']
+
+watch([inputLine, selectedMountId, () => fileSystem.mounts.value.length], async ([input], _, onCleanup) => {
+  let stale = false
+  onCleanup(() => {
+    stale = true
+  })
+  pathSuggestions.value = []
+  const [command, ...args] = tokenizeTerminal(input, true)
+  const last = args.at(-1)
+  if (!command || !last || !pathCommands.includes(command.value)) return
+  const query = last.value
+  const before = input.slice(0, last.start)
+  const suggestion = (path: string, description: string, continuePath = false): Suggestion => {
+    const completion = before + quoteTerminal(path)
+    return { name: completion, syntax: completion, description, continuePath }
   }
-  const parts = trimmed.split(/\s+/)
-  const cmdName = parts[0]?.toLowerCase()
-  if (!cmdName) {
-    pathSuggestions.value = []
-    return
-  }
-
-  const pathCommands = ['cd', 'cat', 'ls', 'rm', 'mv', 'cp', 'touch', 'mkdir']
-  if (!pathCommands.includes(cmdName)) {
-    pathSuggestions.value = []
-    return
-  }
-
-  let argQueryIndex = 1
-  if ((cmdName === 'mv' || cmdName === 'cp') && parts.length > 2) {
-    argQueryIndex = 2
-  }
-
-  const queryPath = parts[argQueryIndex] ?? ''
-  if (parts.length <= argQueryIndex && !newVal.endsWith(' ')) {
-    pathSuggestions.value = []
-    return
-  }
-
-  const currentInput = newVal
-  lastSuggestionsInput = currentInput
-
+  const slash = query.lastIndexOf('/')
+  const parent = slash === -1 ? '' : query.slice(0, slash + 1)
+  const prefix = query.slice(slash + 1).toLowerCase()
   try {
-    const mountId = fileSystem.activeMountId.value
-    if (!mountId) {
-      pathSuggestions.value = []
-      return
+    const mounts = fileSystem.mounts.value
+    const entries = await fileSystem.listDirectory(resolveTargetPath(parent || '.')).catch(() => [])
+    if (stale) return
+    const results = entries
+      .filter(entry => entry.name.toLowerCase().startsWith(prefix)
+        && (!['cd', 'mkdir'].includes(command.value) || entry.kind === 'directory'))
+      .map(entry => suggestion(parent + entry.name + (entry.kind === 'directory' ? '/' : ''), entry.name, entry.kind === 'directory'))
+    if (slash === -1 && query) {
+      for (const mount of mounts) {
+        if (!mount.id.toLowerCase().startsWith(prefix) && !mount.name.toLowerCase().startsWith(prefix)) continue
+        const uniqueName = !mount.name.includes(':/') && !mount.name.includes('/')
+          && mounts.filter(item => item.name === mount.name || item.id === mount.name).length === 1
+        results.push(suggestion(`${uniqueName ? mount.name : mount.id}:/`, mount.name, true))
+      }
     }
-
-    let parentPath = ''
-    let prefix = queryPath
-    const lastSlashIdx = queryPath.lastIndexOf('/')
-    if (lastSlashIdx !== -1) {
-      parentPath = queryPath.slice(0, lastSlashIdx)
-      prefix = queryPath.slice(lastSlashIdx + 1)
-      if (lastSlashIdx === 0) {
-        parentPath = '/'
-      }
-    } else {
-      parentPath = '.'
-    }
-
-    const resolvedParent = resolveTargetPath(mountId, parentPath)
-    const entries = await fileSystem.listDirectory(resolvedParent, mountId)
-
-    if (lastSuggestionsInput !== currentInput) return
-
-    const prefixLower = prefix.toLowerCase()
-    const matches = entries.filter((entry: FileSystemEntry) => entry.name.toLowerCase().startsWith(prefixLower))
-
-    const filteredMatches = matches.filter((entry: FileSystemEntry) => {
-      if (cmdName === 'cd' || cmdName === 'mkdir') {
-        return entry.kind === 'directory'
-      }
-      return true
-    })
-
-    pathSuggestions.value = filteredMatches.map((entry: FileSystemEntry) => {
-      const suggestPath = parentPath === '.' ? entry.name : (parentPath.endsWith('/') ? `${parentPath}${entry.name}` : `${parentPath}/${entry.name}`)
-      let nameStr = ''
-      if (cmdName === 'mv' || cmdName === 'cp') {
-        if (argQueryIndex === 2) {
-          nameStr = `${cmdName} ${parts[1]} ${suggestPath}`
-        } else {
-          nameStr = `${cmdName} ${suggestPath}`
-        }
-      } else {
-        nameStr = `${cmdName} ${suggestPath}`
-      }
-
-      const icon = entry.kind === 'directory' ? '📁' : '📄'
-      return {
-        name: nameStr,
-        description: `${icon} ${entry.name} (${entry.kind === 'directory' ? 'directory' : 'file'})`,
-        syntax: nameStr
-      }
-    })
+    pathSuggestions.value = results
   } catch {
-    if (lastSuggestionsInput === currentInput) {
-      pathSuggestions.value = []
-    }
+    if (!stale) pathSuggestions.value = []
   }
 })
 
-const suggestions = computed(() => {
+const suggestions = computed<Suggestion[]>(() => {
   const rawInput = inputLine.value
   const trimmed = rawInput.trim()
   if (!trimmed && !rawInput.endsWith(' ')) return []
 
-  const parts = trimmed.split(/\s+/)
+  const parts = tokenizeTerminal(rawInput, true).map(token => token.value)
   const cmdName = parts[0]?.toLowerCase() ?? ''
 
   // If we are typing the command itself
@@ -525,8 +422,8 @@ function getCommandSyntax(name: string): string {
     mkdir: 'mkdir <path>',
     touch: 'touch <path>',
     rm: 'rm <path>',
-    mv: 'mv <a> <b>',
-    cp: 'cp <a> <b>',
+    mv: 'mv [-f] <a> <b>',
+    cp: 'cp [-f] <a> <b>',
     mounts: 'mounts',
     use: 'use <mount>',
     notify: 'notify <msg>',
@@ -546,8 +443,8 @@ watch(suggestions, () => {
   hasNavigatedSuggestions.value = false
 })
 
-function selectSuggestion(name: string) {
-  inputLine.value = name + ' '
+function selectSuggestion(item: Suggestion) {
+  inputLine.value = item.name + (item.continuePath ? '' : ' ')
   focusInput()
 }
 
@@ -569,7 +466,7 @@ function onKeydown(e: KeyboardEvent) {
       e.preventDefault()
       const selected = suggestions.value[activeSuggestionIdx.value]
       if (selected) {
-        inputLine.value = selected.name + ' '
+        inputLine.value = selected.name + (selected.continuePath ? '' : ' ')
       }
       return
     }
@@ -577,7 +474,7 @@ function onKeydown(e: KeyboardEvent) {
       e.preventDefault()
       const selected = suggestions.value[activeSuggestionIdx.value]
       if (selected) {
-        inputLine.value = selected.name + ' '
+        inputLine.value = selected.name + (selected.continuePath ? '' : ' ')
         hasNavigatedSuggestions.value = false
       }
       return
@@ -684,28 +581,38 @@ function formatDate(date: Date): string {
 }
 
 async function openOutputInEditor(entry: HistoryEntry): Promise<void> {
-  const mountId = fileSystem.activeMountId.value
-  if (!mountId) {
-    notify(t('apps.terminal.error.noMount'), { type: 'error' })
-    return
-  }
+  const mountId = selectedMountId.value
   const filename = `/terminal_output_${formatDate(new Date())}.txt`
+  const target = { mountId, path: filename }
   try {
-    await fileSystem.writeTextFile(filename, entry.output, mountId)
+    await fileSystem.writeTextFile(target, entry.output)
     notify(t('apps.terminal.savedTo', { path: filename }), { type: 'success' })
-    openApp('text-editor', { args: { path: filename } })
+    openApp('text-editor', { args: target })
   } catch (error) {
     notify(formatFsError(error), { type: 'error' })
   }
 }
 
-watch(() => fileSystem.activeMountId.value, () => {
-  ensureCwdForActiveMount()
-})
+async function restoreAccess(): Promise<void> {
+  if (!selectedMount.value) return
+  try {
+    await fileSystem.refreshPermission(selectedMountId.value)
+  } catch (error) {
+    notify(formatFsError(error), { type: 'error' })
+  }
+}
 
 onMounted(async () => {
   await fileSystem.restoreMounts()
-  ensureCwdForActiveMount()
+  if (typeof launchArgs?.path === 'string') {
+    try {
+      const target = resolveTargetPath(launchArgs.path)
+      selectedMountId.value = target.mountId
+      cwdByMount.value[target.mountId] = target.path
+    } catch (error) {
+      notify(formatFsError(error), { type: 'error' })
+    }
+  }
 })
 </script>
 
@@ -729,11 +636,27 @@ onMounted(async () => {
         icon="i-lucide-folder-plus"
         :label="$t('apps.terminal.addMount')"
         :loading="addingMount"
+        :disabled="!fileSystem.isExternalSupported.value"
+        :title="!fileSystem.isExternalSupported.value ? t('core.desktop.filesystem.externalUnsupported') : undefined"
         @click.stop="handleAddMount"
       />
       <span class="mount-label">{{ mountLabel }}</span>
     </div>
 
+    <div
+      v-if="fileSystem.isRestored.value && !selectedMount?.available"
+      class="flex items-center gap-2 px-3 py-1 text-sm text-muted"
+    >
+      <span>{{ t('core.desktop.filesystem.unavailable') }}</span>
+      <UButton
+        v-if="selectedMount?.kind === 'external'"
+        size="xs"
+        color="neutral"
+        variant="soft"
+        :label="t('core.desktop.filesystem.reconnect')"
+        @click.stop="restoreAccess"
+      />
+    </div>
     <div
       ref="outputRef"
       class="chat-output"
@@ -832,7 +755,7 @@ onMounted(async () => {
               :key="sug.name"
               class="suggestion-item"
               :class="{ active: hasNavigatedSuggestions && idx === activeSuggestionIdx }"
-              @click="selectSuggestion(sug.name)"
+              @click="selectSuggestion(sug)"
             >
               <div class="sug-info">
                 <span class="sug-name">{{ sug.name }}</span>

@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia'
+import { DEFAULT_MOUNT_ID } from './filesystem'
+import type { FileRef } from './filesystem'
 import { isValidFsEntryName } from '../utils/filesystem-path'
 
 export interface FileDialogOptions {
@@ -7,11 +9,12 @@ export interface FileDialogOptions {
   filters?: string[]
   multiple?: boolean
   initialPath?: string
+  mountId?: string
 }
 
-export interface FileDialogResult {
-  path: string
-  mountId: string
+/** ダイアログで選択されたドライブ上のパス。 */
+export interface FileDialogResult extends FileRef {
+  overwrite?: true
 }
 
 export const useFileDialogStore = defineStore('file-dialog', {
@@ -22,6 +25,7 @@ export const useFileDialogStore = defineStore('file-dialog', {
     filters: [] as string[],
     multiple: false,
     cwd: '/',
+    mountId: DEFAULT_MOUNT_ID,
     selectedPaths: [] as string[],
     fileNameInput: '',
     resolve: null as ((value: FileDialogResult | FileDialogResult[] | null) => void) | null,
@@ -29,6 +33,8 @@ export const useFileDialogStore = defineStore('file-dialog', {
   }),
   actions: {
     open(options: FileDialogOptions = {}): Promise<FileDialogResult | FileDialogResult[] | null> {
+      this.resolve?.(null)
+      this.mountId = options.mountId ?? DEFAULT_MOUNT_ID
       this.title = options.title || ''
       this.mode = options.mode || 'open-file'
       this.filters = options.filters || []
@@ -43,7 +49,7 @@ export const useFileDialogStore = defineStore('file-dialog', {
         this.reject = reject
       })
     },
-    confirm(mountId: string) {
+    confirm(mountId: string, overwrite = false) {
       if (!this.resolve) return
 
       if (this.mode === 'save-file') {
@@ -52,7 +58,8 @@ export const useFileDialogStore = defineStore('file-dialog', {
         const resolvedPath = this.cwd === '/' ? `/${cleanName}` : `${this.cwd}/${cleanName}`
         this.resolve({
           path: resolvedPath,
-          mountId
+          mountId,
+          ...(overwrite ? { overwrite: true } : {})
         })
       } else if (this.mode === 'open-directory') {
         this.resolve({

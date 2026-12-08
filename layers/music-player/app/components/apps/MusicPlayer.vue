@@ -1,9 +1,11 @@
 <script setup lang="ts">
-defineProps<{ windowId: string }>()
+const props = defineProps<{ windowId: string }>()
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
+const desktop = useDesktopStore()
+const launchArgs = computed(() => desktop.windows.find(window => window.id === props.windowId)?.args)
 
 const AUDIO_EXTENSIONS = new Set([
   '.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.opus', '.webm'
@@ -66,7 +68,7 @@ async function addTrackFromPath(path: string, mountId: string, autoPlay = false)
   }
 
   try {
-    const blob = await fileSystem.readFileBlob(path, mountId)
+    const blob = await fileSystem.readFileBlob({ path, mountId })
     const url = URL.createObjectURL(blob)
     const nextIndex = tracks.value.length
     tracks.value.push({
@@ -116,7 +118,7 @@ async function triggerAddDirectory(): Promise<void> {
   if (res && !Array.isArray(res)) {
     isLoadingEntries.value = true
     try {
-      const list = await fileSystem.listDirectory(res.path, res.mountId)
+      const list = await fileSystem.listDirectory(res)
       const candidates = list.filter(entry => entry.kind === 'file' && isAudioPath(entry.path))
       for (const entry of candidates) {
         await addTrackFromPath(entry.path, res.mountId)
@@ -273,9 +275,14 @@ onMounted(() => {
   if (audioRef.value) {
     audioRef.value.volume = volume.value
   }
-
-  void fileSystem.restoreMounts()
 })
+
+watch(launchArgs, async (args) => {
+  await fileSystem.restoreMounts()
+  if (typeof args?.path !== 'string') return
+  const mountId = typeof args.mountId === 'string' ? args.mountId : fileSystem.defaultMountId
+  await addTrackFromPath(args.path, mountId)
+}, { immediate: true })
 
 onBeforeUnmount(() => {
   for (const track of tracks.value) {

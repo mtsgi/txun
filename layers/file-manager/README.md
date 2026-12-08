@@ -23,10 +23,11 @@ export default defineNuxtConfig({
 - Locale files: `i18n/locales/ja.json`, `i18n/locales/en.json`
 - Shared filesystem operations via `@txun/core` FileSystem store/composable
 
-## Working Directory
+## Drives
 
-`Settings > File System` で作業ディレクトリを追加すると、Files から実ディレクトリ一覧・作成・削除・改名が利用できます。
-マウント切替はツールバーのセレクタから行います。
+Files opens the built-in TxunOS drive on browsers with OPFS support. Use the sidebar or Settings → File System to manage internal drives and mount external folders when the browser supports the directory picker. The sidebar changes the location of the current tab.
+
+Use the transfer menu to import files or a folder, paste files across drives, or export the current selection. Files can also be dropped onto the listing. A single file downloads directly, and folders or multiple items download as a ZIP. ZIP export uses temporary OPFS space. The resizable sidebar uses the splitter introduced in Nuxt UI 4.13.1.
 
 ## Peer Dependencies
 

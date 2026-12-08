@@ -163,9 +163,11 @@ const vdesktopTransitionName = computed(() =>
 )
 
 const { toDefineShortcutKey } = useShortcuts()
+const windowDialogs = useWindowDialogStore()
 
 const shellShortcuts = computed(() => {
   const config: Record<string, { handler: () => void, usingInput?: boolean }> = {}
+  if (windowDialogs.active) return config
 
   // Escape で Overview を閉じる
   config['escape'] = {
@@ -569,6 +571,7 @@ onUnmounted(() => {
 
     <!-- File Dialog -->
     <DesktopFileDialog />
+    <DesktopWindowDialog />
 
     <!-- Clipboard History Popup -->
     <DesktopClipboardHistory />

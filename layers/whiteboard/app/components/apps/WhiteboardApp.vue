@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { SelectItem } from '@nuxt/ui'
 
-defineProps<{ windowId: string }>()
+const props = defineProps<{ windowId: string }>()
 
 const { t, locale } = useI18n()
+const dialogs = useWindowDialog(props.windowId)
 const { saveState, loadState } = useDesktopStorage()
 
 /** ボード背景に使用するプリセット種別 */
@@ -237,11 +238,14 @@ function selectBoard(boardId: string): void {
 }
 
 /** 現在のボードを削除する */
-function deleteBoard(): void {
+async function deleteBoard(): Promise<void> {
   const board = activeBoard.value
-  if (!board) return
-  const confirmed = window.confirm(t('apps.whiteboard.deleteBoardConfirm', { name: board.name }))
-  if (!confirmed) return
+  if (!board || !await dialogs.confirm({
+    title: t('apps.whiteboard.deleteBoard'),
+    description: t('apps.whiteboard.deleteBoardConfirm', { name: board.name }),
+    confirmLabel: t('apps.whiteboard.deleteBoard'),
+    destructive: true
+  })) return
 
   const index = boards.value.findIndex(item => item.id === board.id)
   if (index === -1) return
@@ -253,7 +257,7 @@ function deleteBoard(): void {
     const fallback = createBoardDefinition(1)
     boards.value = [fallback]
     activeBoardId.value = fallback.id
-  } else {
+  } else if (activeBoardId.value === board.id) {
     activeBoardId.value = boards.value[Math.min(index, boards.value.length - 1)]?.id ?? null
   }
 
@@ -262,12 +266,17 @@ function deleteBoard(): void {
 }
 
 /** 現在のボード上の描画を全消去する */
-function clearBoard(): void {
-  const board = activeBoard.value
-  if (!board) return
-  const confirmed = window.confirm(t('apps.whiteboard.clearBoardConfirm', { name: board.name }))
-  if (!confirmed) return
+async function clearBoard(): Promise<void> {
+  const requestedBoard = activeBoard.value
+  if (!requestedBoard || !await dialogs.confirm({
+    title: t('apps.whiteboard.clearBoard'),
+    description: t('apps.whiteboard.clearBoardConfirm', { name: requestedBoard.name }),
+    confirmLabel: t('apps.whiteboard.clearBoard'),
+    destructive: true
+  })) return
 
+  const board = boards.value.find(item => item.id === requestedBoard.id)
+  if (!board) return
   board.strokes = []
   redoStacks.value[board.id] = []
   board.updatedAt = Date.now()

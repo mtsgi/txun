@@ -55,7 +55,22 @@
       "deleteConfirm": "Delete {name}?",
       "rootDirectories": "Root",
       "loading": "Loading...",
-      "errorGeneric": "An error occurred during file operations"
+      "errorGeneric": "An error occurred during file operations",
+      "newTab": "New tab",
+      "toggleTree": "Toggle tree for {name}",
+      "assignFavorite": "Assign “{path}” to Quick Access on “{drive}”?",
+      "legacyFavorite": "Assign an earlier favorite to the current drive",
+      "transferMenu": "Import, export, and paste",
+      "importFiles": "Import files",
+      "importFolder": "Import folder",
+      "exportSelection": "Export",
+      "folderImportUnsupported": "This browser does not support folder selection.",
+      "transferProgress": "Transferring · {size}",
+      "conflictTitle": "An item with this name already exists",
+      "conflictDescription": "Choose what to do with “{path}”.",
+      "saveAs": "Save with a new name",
+      "overwrite": "Overwrite",
+      "skip": "Skip"
     }
   }
 }

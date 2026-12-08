@@ -6,6 +6,7 @@ const props = defineProps<{ windowId: string }>()
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
+const dialogs = useWindowDialog(props.windowId)
 const store = useDesktopStore()
 const win = computed(() => store.getWindowById(props.windowId))
 
@@ -61,7 +62,7 @@ function createNewDocument(): void {
 }
 
 async function openPath(path: string, selectedMountId?: string): Promise<void> {
-  const mountId = selectedMountId || fileSystem.activeMountId.value
+  const mountId = selectedMountId ?? fileSystem.defaultMountId
   if (!mountId) return
 
   // Check if file is already open
@@ -73,7 +74,7 @@ async function openPath(path: string, selectedMountId?: string): Promise<void> {
 
   localError.value = null
   try {
-    const text = await fileSystem.readTextFile(path, mountId)
+    const text = await fileSystem.readTextFile({ path, mountId })
     const name = formatEntryName(path)
 
     // Overwrite active tab if it's an unmodified "untitled.md"
@@ -121,10 +122,11 @@ async function triggerOpenFile(): Promise<void> {
 }
 
 async function saveFile(): Promise<void> {
-  if (!activeTab.value) return
+  if (!activeTab.value || isSaving.value) return
   const tab = activeTab.value
   let targetPath = tab.path
-  let mountId = tab.mountId || fileSystem.activeMountId.value
+  let mountId = tab.mountId
+  let overwrite = !!tab.path
 
   if (!targetPath) {
     const fileDialog = useFileDialog()
@@ -137,6 +139,7 @@ async function saveFile(): Promise<void> {
     if (!res || Array.isArray(res)) return
     targetPath = res.path
     mountId = res.mountId
+    overwrite = res.overwrite === true
   }
 
   if (!mountId) return
@@ -144,11 +147,12 @@ async function saveFile(): Promise<void> {
   isSaving.value = true
   localError.value = null
   try {
-    await fileSystem.writeTextFile(targetPath, tab.content, mountId)
+    const content = tab.content
+    await fileSystem.writeTextFile({ mountId, path: targetPath }, content, { overwrite })
     tab.path = targetPath
     tab.mountId = mountId
     tab.filename = formatEntryName(targetPath)
-    tab.isDirty = false
+    tab.isDirty = tab.content !== content
     notify(t('apps.textEditor.saved', { name: tab.filename }), { type: 'success' })
   } catch (error) {
     localError.value = toErrorMessage(error)
@@ -158,7 +162,7 @@ async function saveFile(): Promise<void> {
 }
 
 async function saveFileAs(): Promise<void> {
-  if (!activeTab.value) return
+  if (!activeTab.value || isSaving.value) return
   const tab = activeTab.value
   const fileDialog = useFileDialog()
   const res = await fileDialog.open({
@@ -172,11 +176,12 @@ async function saveFileAs(): Promise<void> {
   isSaving.value = true
   localError.value = null
   try {
-    await fileSystem.writeTextFile(res.path, tab.content, res.mountId)
+    const content = tab.content
+    await fileSystem.writeTextFile(res, content, { overwrite: res.overwrite === true })
     tab.path = res.path
     tab.mountId = res.mountId
     tab.filename = formatEntryName(res.path)
-    tab.isDirty = false
+    tab.isDirty = tab.content !== content
     notify(t('apps.textEditor.saved', { name: tab.filename }), { type: 'success' })
   } catch (error) {
     localError.value = toErrorMessage(error)
@@ -185,27 +190,21 @@ async function saveFileAs(): Promise<void> {
   }
 }
 
-function closeTab(tabId: string): void {
-  const index = tabs.value.findIndex(t => t.id === tabId)
-  if (index === -1) return
-
-  const tab = tabs.value[index]
+async function closeTab(tabId: string): Promise<void> {
+  const tab = tabs.value.find(item => item.id === tabId)
   if (!tab) return
-  if (tab.isDirty) {
-    const ok = window.confirm(t('apps.textEditor.discardConfirm'))
-    if (!ok) return
-  }
+  if (tab.isDirty && !await dialogs.confirm({
+    title: t('apps.textEditor.discardChanges'),
+    description: t('apps.textEditor.discardConfirm', { name: tab.filename }),
+    confirmLabel: t('apps.textEditor.discardChanges'),
+    destructive: true
+  })) return
 
+  const index = tabs.value.findIndex(item => item.id === tabId)
+  if (index === -1) return
   tabs.value.splice(index, 1)
-
   if (activeTabId.value === tabId) {
-    if (tabs.value.length > 0) {
-      const nextActiveIndex = Math.min(index, tabs.value.length - 1)
-      const nextActiveTab = tabs.value[nextActiveIndex]
-      activeTabId.value = nextActiveTab ? nextActiveTab.id : null
-    } else {
-      activeTabId.value = null
-    }
+    activeTabId.value = tabs.value[Math.min(index, tabs.value.length - 1)]?.id ?? null
   }
 }
 
@@ -216,9 +215,11 @@ function onContentInput(value: string): void {
   }
 }
 
-watch(() => win.value?.args?.path, async (newPath) => {
+watch(() => win.value?.args, async (args) => {
+  const newPath = args?.path
+  const mountId = typeof args?.mountId === 'string' ? args.mountId : undefined
   if (typeof newPath === 'string') {
-    await openPath(newPath)
+    await openPath(newPath, mountId)
   }
 })
 
@@ -236,7 +237,7 @@ onMounted(async () => {
   await fileSystem.restoreMounts()
 
   if (typeof win.value?.args?.path === 'string') {
-    await openPath(win.value.args.path)
+    await openPath(win.value.args.path, typeof win.value.args.mountId === 'string' ? win.value.args.mountId : undefined)
   } else if (typeof win.value?.args?.content === 'string') {
     const filename = typeof win.value?.args?.filename === 'string' ? win.value.args.filename : 'untitled.txt'
     const newTab: Tab = {
@@ -275,6 +276,7 @@ onMounted(async () => {
         color="neutral"
         icon="i-lucide-file-plus"
         :label="isCompact ? undefined : $t('apps.textEditor.new')"
+        :aria-label="$t('apps.textEditor.new')"
         @click="createNewDocument"
       />
       <UButton
@@ -332,6 +334,7 @@ onMounted(async () => {
             </span>
             <button
               class="tab-close-btn"
+              :aria-label="$t('apps.fileManager.closeTab')"
               @click.stop="closeTab(tab.id)"
             >
               <UIcon

@@ -120,6 +120,14 @@ describe('useFileDialogStore', () => {
       expect(store.isOpen).toBe(false)
     })
 
+    it('marks a save as overwriting only when the dialog explicitly confirms a collision', async () => {
+      const store = useFileDialogStore()
+      const result = store.open({ mode: 'save-file', mountId: 'disk' })
+      store.fileNameInput = 'saved.txt'
+      store.confirm(store.mountId, true)
+      await expect(result).resolves.toEqual({ mountId: 'disk', path: '/saved.txt', overwrite: true })
+    })
+
     it('handles root path correctly in save-file mode', async () => {
       const store = useFileDialogStore()
       const promise = store.open({ mode: 'save-file', initialPath: '/' })

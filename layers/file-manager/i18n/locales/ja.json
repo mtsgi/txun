@@ -55,7 +55,22 @@
       "deleteConfirm": "{name} を削除しますか？",
       "rootDirectories": "ルート直下",
       "loading": "読み込み中...",
-      "errorGeneric": "ファイル操作中にエラーが発生しました"
+      "errorGeneric": "ファイル操作中にエラーが発生しました",
+      "newTab": "新しいタブ",
+      "toggleTree": "「{name}」の階層を開閉",
+      "assignFavorite": "「{path}」を「{drive}」のお気に入りとして割り当てますか？",
+      "legacyFavorite": "以前のお気に入りを現在のドライブに割り当てる",
+      "transferMenu": "インポート・エクスポート・貼り付け",
+      "importFiles": "ファイルをインポート",
+      "importFolder": "フォルダをインポート",
+      "exportSelection": "エクスポート",
+      "folderImportUnsupported": "このブラウザはフォルダの選択に対応していません。",
+      "transferProgress": "転送中 · {size}",
+      "conflictTitle": "同名の項目があります",
+      "conflictDescription": "宛先「{path}」の処理を選択してください。",
+      "saveAs": "別名で保存",
+      "overwrite": "上書き",
+      "skip": "スキップ"
     }
   }
 }
