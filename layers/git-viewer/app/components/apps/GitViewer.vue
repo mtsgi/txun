@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import {
   isGitRepository,
@@ -65,12 +65,41 @@ const isCompact = computed(() => containerWidth.value < 768)
 // List of mounts that contain .git to suggest to users
 const availableRepos = ref<{ name: string, path: string, mountId: string }[]>([])
 
+// Async generation counters and lifecycle flag to prevent stale updates
+let isUnmounted = false
+let scanRequestId = 0
+let mountSwitchRequestId = 0
+let loadRequestId = 0
+let activeLoadSwitchId: number | null = null
+let commitSelectRequestId = 0
+let diffRequestId = 0
+let resizeObserver: ResizeObserver | null = null
+
+onUnmounted(() => {
+  isUnmounted = true
+  scanRequestId++
+  mountSwitchRequestId++
+  loadRequestId++
+  activeLoadSwitchId = null
+  commitSelectRequestId++
+  diffRequestId++
+  resizeObserver?.disconnect()
+  resizeObserver = null
+})
+
 /**
  * 読み込み可能な Git リポジトリをマウント一覧からスキャンして候補を作る
  */
 async function scanMountsForGitRepos() {
-  const mounts = fileSystem.mounts.value
-  const promises = mounts.map(async (m) => {
+  if (isUnmounted) return
+
+  const requestId = ++scanRequestId
+  const mountsSnapshot = fileSystem.mounts.value.map(m => ({
+    id: m.id,
+    name: m.name
+  }))
+
+  const promises = mountsSnapshot.map(async (m) => {
     try {
       const hasGit = await isGitRepository(fileSystem, '/', m.id)
       if (hasGit) {
@@ -87,46 +116,86 @@ async function scanMountsForGitRepos() {
   })
 
   const results = await Promise.all(promises)
+  if (isUnmounted || requestId !== scanRequestId) return
+
   availableRepos.value = results.filter((r): r is NonNullable<typeof r> => r !== null)
 }
 
 /**
  * リポジトリ情報をロードする
  */
-async function loadRepository(path: string, mountId: string) {
+async function loadRepository(path: string, mountId: string, expectedSwitchId?: number): Promise<boolean> {
+  if (isUnmounted) return false
+  if (expectedSwitchId !== undefined && expectedSwitchId !== mountSwitchRequestId) return false
+
+  if (expectedSwitchId === undefined) {
+    mountSwitchRequestId++
+    activeLoadSwitchId = null
+  } else {
+    activeLoadSwitchId = expectedSwitchId
+  }
+
+  const requestId = ++loadRequestId
+  commitSelectRequestId++
+  diffRequestId++
+
+  const isStale = () =>
+    isUnmounted
+    || requestId !== loadRequestId
+    || (expectedSwitchId !== undefined && expectedSwitchId !== mountSwitchRequestId)
+
   isLoading.value = true
   localError.value = null
   isRepoValid.value = false
   selectedCommit.value = null
+  selectedCommitFiles.value = []
   selectedFile.value = null
+  diffLoading.value = false
+  diffError.value = null
   diffLines.value = []
   splitDiffRows.value = []
 
   try {
     const isRepo = await isGitRepository(fileSystem, path, mountId)
+    if (isStale()) return false
     if (!isRepo) {
       isRepoValid.value = false
       localError.value = t('apps.gitViewer.notGitRepository')
-      return
+      return false
     }
+
+    // リポジトリメタデータ取得
+    const nextBranch = await getCurrentBranch(fileSystem, path, mountId)
+    if (isStale()) return false
+    const nextRemoteUrl = await parseGitConfig(fileSystem, path, mountId)
+    if (isStale()) return false
+    const nextCommits = await parseGitLog(fileSystem, path, mountId)
+    if (isStale()) return false
+    const nextWorkingChanges = await getWorkingCopyChanges(fileSystem, path, mountId)
+    if (isStale()) return false
 
     currentRepoPath.value = path
     currentMountId.value = mountId
     isRepoValid.value = true
+    branch.value = nextBranch
+    remoteUrl.value = nextRemoteUrl
+    commits.value = nextCommits
+    workingChanges.value = nextWorkingChanges
 
-    // リポジトリメタデータ取得
-    branch.value = await getCurrentBranch(fileSystem, path, mountId)
-    remoteUrl.value = await parseGitConfig(fileSystem, path, mountId)
-    commits.value = await parseGitLog(fileSystem, path, mountId)
-    workingChanges.value = await getWorkingCopyChanges(fileSystem, path, mountId)
-
-    if (commits.value.length > 0) {
-      await selectCommit(commits.value[0]!)
+    if (nextCommits.length > 0) {
+      await selectCommit(nextCommits[0]!)
     }
+
+    return !isStale()
   } catch (error: unknown) {
+    if (isStale()) return false
     localError.value = error instanceof Error ? error.message : t('apps.gitViewer.errorGeneric')
+    return false
   } finally {
-    isLoading.value = false
+    if (!isUnmounted && requestId === loadRequestId) {
+      isLoading.value = false
+      activeLoadSwitchId = null
+    }
   }
 }
 
@@ -134,19 +203,31 @@ async function loadRepository(path: string, mountId: string) {
  * コミット詳細を選択する
  */
 async function selectCommit(commit: GitCommitLog) {
+  if (isUnmounted) return
+
+  const requestId = ++commitSelectRequestId
+  diffRequestId++
+  const repoPath = currentRepoPath.value
+  const mountId = currentMountId.value
+
   selectedCommit.value = commit
   selectedFile.value = null
+  diffLoading.value = false
+  diffError.value = null
   diffLines.value = []
   splitDiffRows.value = []
 
   try {
-    selectedCommitFiles.value = await getCommitChanges(
+    const files = await getCommitChanges(
       fileSystem,
-      currentRepoPath.value,
+      repoPath,
       commit.hash,
-      currentMountId.value
+      mountId
     )
+    if (isUnmounted || requestId !== commitSelectRequestId) return
+    selectedCommitFiles.value = files
   } catch {
+    if (isUnmounted || requestId !== commitSelectRequestId) return
     selectedCommitFiles.value = []
   }
 }
@@ -155,6 +236,13 @@ async function selectCommit(commit: GitCommitLog) {
  * 作業コピーまたはコミット内のファイルを選択して Diff を生成する
  */
 async function selectFileDiff(filePath: string, status: 'modified' | 'added' | 'deleted', source: 'working' | 'commit') {
+  if (isUnmounted) return
+
+  const requestId = ++diffRequestId
+  const repoPath = currentRepoPath.value
+  const mountId = currentMountId.value
+  const isStale = () => isUnmounted || requestId !== diffRequestId
+
   selectedFile.value = filePath
   selectedFileStatus.value = status
   selectedFileSource.value = source
@@ -167,25 +255,28 @@ async function selectFileDiff(filePath: string, status: 'modified' | 'added' | '
   try {
     let oldText = ''
     let newText = ''
-    const prefix = currentRepoPath.value === '/' ? '' : currentRepoPath.value
+    const prefix = repoPath === '/' ? '' : repoPath
 
     if (source === 'working') {
-      const headSha = await getHeadCommitSha(fileSystem, currentRepoPath.value, currentMountId.value)
+      const headSha = await getHeadCommitSha(fileSystem, repoPath, mountId)
+      if (isStale()) return
 
       if (status !== 'added' && headSha) {
         // HEADコミット時の内容を復元
         oldText = await getFileContentFromCommit(
           fileSystem,
-          currentRepoPath.value,
+          repoPath,
           headSha,
           filePath,
-          currentMountId.value
+          mountId
         )
+        if (isStale()) return
       }
 
       if (status !== 'deleted') {
         // ローカルの現在の内容
-        newText = await fileSystem.readTextFile(`${prefix}/${filePath}`, currentMountId.value)
+        newText = await fileSystem.readTextFile(`${prefix}/${filePath}`, mountId)
+        if (isStale()) return
       }
     } else {
       // コミット詳細からの選択
@@ -197,35 +288,42 @@ async function selectFileDiff(filePath: string, status: 'modified' | 'added' | '
           try {
             oldText = await getFileContentFromCommit(
               fileSystem,
-              currentRepoPath.value,
+              repoPath,
               parentSha,
               filePath,
-              currentMountId.value
+              mountId
             )
           } catch {
             oldText = ''
           }
+          if (isStale()) return
         }
 
         if (status !== 'deleted') {
           newText = await getFileContentFromCommit(
             fileSystem,
-            currentRepoPath.value,
+            repoPath,
             commitSha,
             filePath,
-            currentMountId.value
+            mountId
           )
+          if (isStale()) return
         }
       }
     }
 
     // 差分計算
-    diffLines.value = computeDiff(oldText, newText)
-    splitDiffRows.value = buildSplitDiff(diffLines.value)
+    const computedDiff = computeDiff(oldText, newText)
+    if (isStale()) return
+    diffLines.value = computedDiff
+    splitDiffRows.value = buildSplitDiff(computedDiff)
   } catch (error: unknown) {
+    if (isStale()) return
     diffError.value = error instanceof Error ? error.message : t('apps.gitViewer.errorGeneric')
   } finally {
-    diffLoading.value = false
+    if (!isUnmounted && requestId === diffRequestId) {
+      diffLoading.value = false
+    }
   }
 }
 
@@ -234,13 +332,16 @@ async function selectFileDiff(filePath: string, status: 'modified' | 'added' | '
  */
 async function refreshRepository() {
   if (isRepoValid.value && currentRepoPath.value) {
-    await loadRepository(currentRepoPath.value, currentMountId.value)
-    notify(t('apps.fileManager.refresh'), { type: 'success' })
+    const refreshed = await loadRepository(currentRepoPath.value, currentMountId.value)
+    if (refreshed && !isUnmounted) {
+      notify(t('apps.fileManager.refresh'), { type: 'success' })
+    }
   }
 }
 
 // 起動引数をウォッチして自動ロード
 watch(() => win.value?.args?.path, async (newPath) => {
+  if (isUnmounted) return
   if (typeof newPath === 'string') {
     // 引数として渡されたパスでロードする。マウントIDを特定する必要がある。
     // まず起動されたパスがどのマウントに属しているか走査する。
@@ -268,34 +369,67 @@ watch(() => win.value?.args?.path, async (newPath) => {
 onMounted(async () => {
   if (containerRef.value) {
     containerWidth.value = containerRef.value.clientWidth
-    const ro = new ResizeObserver((entries) => {
+    resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0]
       if (entry) containerWidth.value = entry.contentRect.width
     })
-    ro.observe(containerRef.value)
-    onUnmounted(() => ro.disconnect())
+    resizeObserver.observe(containerRef.value)
   }
 
+  const initialSwitchId = mountSwitchRequestId
+
   await fileSystem.restoreMounts()
+  if (isUnmounted) return
+
   await scanMountsForGitRepos()
+  if (isUnmounted) return
 
   // 初期ロードがない場合は、アクティブマウントを自動スキャン
-  if (!isRepoValid.value && fileSystem.activeMountId.value) {
-    const hasGit = await isGitRepository(fileSystem, '/', fileSystem.activeMountId.value)
-    if (hasGit) {
-      await loadRepository('/', fileSystem.activeMountId.value)
+  const activeMountId = fileSystem.activeMountId.value
+  if (!isRepoValid.value && !isLoading.value && activeMountId && mountSwitchRequestId === initialSwitchId) {
+    const switchId = ++mountSwitchRequestId
+    let hasGit = false
+    try {
+      hasGit = await isGitRepository(fileSystem, '/', activeMountId)
+    } catch {
+      return
+    }
+    if (isUnmounted || switchId !== mountSwitchRequestId || fileSystem.activeMountId.value !== activeMountId) return
+    if (hasGit && !isRepoValid.value && !isLoading.value) {
+      await loadRepository('/', activeMountId, switchId)
     }
   }
 })
 
 // マウント変更時のスキャン
 watch(fileSystem.activeMountId, async (newId) => {
-  if (newId) {
-    await scanMountsForGitRepos()
-    const hasGit = await isGitRepository(fileSystem, '/', newId)
-    if (hasGit) {
-      await loadRepository('/', newId)
-    }
+  const switchId = ++mountSwitchRequestId
+  if (isUnmounted) return
+
+  if (activeLoadSwitchId !== null && activeLoadSwitchId !== switchId) {
+    loadRequestId++
+    commitSelectRequestId++
+    diffRequestId++
+    activeLoadSwitchId = null
+    isLoading.value = false
+    diffLoading.value = false
+  }
+
+  if (!newId) return
+
+  await scanMountsForGitRepos()
+  if (isUnmounted || switchId !== mountSwitchRequestId) return
+
+  let hasGit = false
+  try {
+    hasGit = await isGitRepository(fileSystem, '/', newId)
+  } catch {
+    return
+  }
+  if (isUnmounted || switchId !== mountSwitchRequestId) return
+
+  if (hasGit) {
+    await loadRepository('/', newId, switchId)
   }
 })
 
