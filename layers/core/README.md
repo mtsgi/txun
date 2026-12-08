@@ -34,7 +34,7 @@ export default defineNuxtConfig({
 - nuxt ^4.4.2
 - @nuxt/ui ^4.6.1
 - @nuxtjs/i18n ^10.3.0
-- @pinia/nuxt ^0.11.3
+- @pinia/nuxt ^0.11.3 with Pinia ^3.0.4, or @pinia/nuxt ^1.0.3 with Pinia ^4.1.0
 
 ## License
 

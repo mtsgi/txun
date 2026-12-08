@@ -2,6 +2,8 @@
 import type { WallpaperFit } from '#layers/txunos-core/app/stores/desktop'
 
 const store = useDesktopStore()
+const { wallpaperFit, wallpaperBrightness, wallpaperBlur } = storeToRefs(store)
+const { setWallpaperFit, setWallpaperBrightness, setWallpaperBlur } = store
 const { t } = useI18n()
 const fileSystem = useFileSystem()
 const { notify } = useDesktopNotification()
@@ -178,9 +180,9 @@ const fitOptions: { labelKey: string, value: WallpaperFit }[] = [
 ]
 
 function resetAdjustments(): void {
-  store.setWallpaperFit('cover')
-  store.setWallpaperBrightness(100)
-  store.setWallpaperBlur(0)
+  setWallpaperFit('cover')
+  setWallpaperBrightness(100)
+  setWallpaperBlur(0)
 }
 </script>
 
@@ -498,8 +500,8 @@ function resetAdjustments(): void {
             v-for="opt in fitOptions"
             :key="opt.value"
             class="fit-option-card"
-            :class="{ active: (store.wallpaperFit || 'cover') === opt.value }"
-            @click="store.setWallpaperFit(opt.value)"
+            :class="{ active: (wallpaperFit || 'cover') === opt.value }"
+            @click="setWallpaperFit(opt.value)"
           >
             <span class="fit-name">{{ $t(opt.labelKey) }}</span>
           </button>
@@ -516,16 +518,16 @@ function resetAdjustments(): void {
             />
             {{ $t('apps.settings.wallpaperBrightness') }}
           </p>
-          <span class="field-value-badge">{{ store.wallpaperBrightness ?? 100 }}%</span>
+          <span class="field-value-badge">{{ wallpaperBrightness ?? 100 }}%</span>
         </div>
         <input
           type="range"
           min="50"
           max="150"
           step="5"
-          :value="store.wallpaperBrightness ?? 100"
+          :value="wallpaperBrightness ?? 100"
           class="custom-range-slider"
-          @input="(e) => store.setWallpaperBrightness(Number((e.target as HTMLInputElement).value))"
+          @input="(e) => setWallpaperBrightness(Number((e.target as HTMLInputElement).value))"
         >
       </div>
 
@@ -539,16 +541,16 @@ function resetAdjustments(): void {
             />
             {{ $t('apps.settings.wallpaperBlur') }}
           </p>
-          <span class="field-value-badge">{{ store.wallpaperBlur ?? 0 }}px</span>
+          <span class="field-value-badge">{{ wallpaperBlur ?? 0 }}px</span>
         </div>
         <input
           type="range"
           min="0"
           max="20"
           step="1"
-          :value="store.wallpaperBlur ?? 0"
+          :value="wallpaperBlur ?? 0"
           class="custom-range-slider"
-          @input="(e) => store.setWallpaperBlur(Number((e.target as HTMLInputElement).value))"
+          @input="(e) => setWallpaperBlur(Number((e.target as HTMLInputElement).value))"
         >
       </div>
 

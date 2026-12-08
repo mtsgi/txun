@@ -5,18 +5,20 @@ on:
   push:
     branches:
       - main
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: corepack enable
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
-      # Pick your own package manager and build script
-      - run: npm install
-      - run: npx nuxt build --preset github_pages
+          node-version-file: package.json
+          cache: npm
+      - run: npm ci
+      - run: npm run build -- --preset github_pages
         env:
           NUXT_APP_BASE_URL: /txun/
       - name: Upload artifact
