@@ -8,6 +8,7 @@
     "nuxt.config.ts"
   ],
   "exports": {
+    ".": "./nuxt.config.ts",
     "./intent": "./app/utils/intent.ts",
     "./composables/useIntent": "./app/composables/useIntent.ts",
     "./composables/useAppIntent": "./app/composables/useAppIntent.ts",

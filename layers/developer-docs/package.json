@@ -6,6 +6,9 @@
     "prepack": "node ../../packages/docs-engine/generate.mjs"
   },
   "files": ["app", "generated", "i18n", "nuxt.config.ts"],
+  "exports": {
+    ".": "./nuxt.config.ts"
+  },
   "dependencies": {
     "minisearch": "^7.2.0"
   },
