@@ -18,7 +18,7 @@ export function useFileDialog() {
       }
     }),
     open: (options?: Parameters<typeof store.open>[0]) => store.open(options),
-    confirm: (mountId: string) => store.confirm(mountId),
+    confirm: (mountId: string, overwrite?: boolean) => store.confirm(mountId, overwrite),
     cancel: () => store.cancel()
   }
 }

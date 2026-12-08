@@ -86,10 +86,39 @@
         "open": "Open Settings"
       },
       "filesystem": {
-        "mountAdded": "Working directory added",
-        "mountRemoved": "Working directory removed",
-        "mountRequired": "Working directory is required",
-        "unsupported": "File System Access API is not available in this browser"
+        "internal": "Internal drives",
+        "external": "External mounts",
+        "create": "Create internal drive",
+        "addExternal": "Mount external directory",
+        "rename": "Rename drive",
+        "delete": "Delete drive",
+        "unmount": "Unmount",
+        "reconnect": "Request access",
+        "options": "Drive actions",
+        "unavailable": "This drive is unavailable. Select another drive or restore access.",
+        "externalUnsupported": "This browser does not support mounting an external directory.",
+        "opfsUnsupported": "Internal drives are unavailable in this browser.",
+        "deleteConfirm": "Delete “{name}” and all its files permanently?",
+        "unmountConfirm": "Unmount “{name}”? Its files will stay on your device.",
+        "replaceConfirm": "Replace the existing file “{name}”?",
+        "errors": {
+          "UNSUPPORTED": "This browser does not support this file system operation.",
+          "AMBIGUOUS_MOUNT": "More than one drive has this name. Use its drive ID.",
+          "NO_MOUNT": "The drive is unavailable.",
+          "UNAVAILABLE": "The drive is unavailable.",
+          "INVALID_PATH": "The file, folder, or drive name is invalid, or the paths overlap.",
+          "NOT_FOUND": "The file or folder could not be found.",
+          "NOT_DIRECTORY": "The selected path is not a folder.",
+          "NOT_FILE": "The selected path is not a file.",
+          "PERMISSION_DENIED": "Access denied. Request access to the drive and try again.",
+          "ALREADY_EXISTS": "An item with this name already exists.",
+          "TYPE_CONFLICT": "A file and folder cannot replace each other.",
+          "QUOTA_EXCEEDED": "There is not enough storage space.",
+          "INITIALIZATION_FAILED": "Could not initialize the file system.",
+          "WRITE_FAILED": "Could not complete the write. Check the destination and try again.",
+          "CANCELLED": "The operation was cancelled.",
+          "UNKNOWN": "The file system operation failed."
+        }
       },
       "shortcuts": {
         "toggleOverview": "Toggle Task View (Overview)",

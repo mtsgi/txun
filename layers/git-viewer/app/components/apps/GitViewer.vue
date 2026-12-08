@@ -182,7 +182,7 @@ async function selectFileDiff(filePath: string, status: 'modified' | 'added' | '
 
       if (status !== 'deleted') {
         // ローカルの現在の内容
-        newText = await fileSystem.readTextFile(`${prefix}/${filePath}`, currentMountId.value)
+        newText = await fileSystem.readTextFile({ path: `${prefix}/${filePath}`, mountId: currentMountId.value })
       }
     } else {
       // コミット詳細からの選択
@@ -236,30 +236,11 @@ async function refreshRepository() {
   }
 }
 
-// 起動引数をウォッチして自動ロード
-watch(() => win.value?.args?.path, async (newPath) => {
-  if (typeof newPath === 'string') {
-    // 引数として渡されたパスでロードする。マウントIDを特定する必要がある。
-    // まず起動されたパスがどのマウントに属しているか走査する。
-    const mounts = fileSystem.mounts.value
-    let foundMountId = fileSystem.activeMountId.value || ''
-    let relativeRepoPath = newPath
-
-    for (const m of mounts) {
-      if (newPath === m.name || newPath.startsWith(m.name + '/') || newPath.startsWith('/' + m.name)) {
-        foundMountId = m.id
-        relativeRepoPath = '/' // マウントのルート
-        break
-      }
-    }
-
-    // パスがマウントそのものの場合はルートとする
-    if (newPath.startsWith('/')) {
-      relativeRepoPath = newPath
-    }
-
-    await loadRepository(relativeRepoPath, foundMountId)
-  }
+watch(() => win.value?.args, async (args) => {
+  if (typeof args?.path !== 'string') return
+  await fileSystem.restoreMounts()
+  const mountId = typeof args.mountId === 'string' ? args.mountId : fileSystem.defaultMountId
+  await loadRepository(fileSystem.resolvePath('/', args.path), mountId)
 }, { immediate: true })
 
 onMounted(async () => {
@@ -276,24 +257,14 @@ onMounted(async () => {
   await fileSystem.restoreMounts()
   await scanMountsForGitRepos()
 
-  // 初期ロードがない場合は、アクティブマウントを自動スキャン
-  if (!isRepoValid.value && fileSystem.activeMountId.value) {
-    const hasGit = await isGitRepository(fileSystem, '/', fileSystem.activeMountId.value)
-    if (hasGit) {
-      await loadRepository('/', fileSystem.activeMountId.value)
-    }
+  if (typeof win.value?.args?.path !== 'string' && availableRepos.value.length === 1) {
+    const repo = availableRepos.value[0]
+    if (repo) await loadRepository(repo.path, repo.mountId)
   }
 })
 
-// マウント変更時のスキャン
-watch(fileSystem.activeMountId, async (newId) => {
-  if (newId) {
-    await scanMountsForGitRepos()
-    const hasGit = await isGitRepository(fileSystem, '/', newId)
-    if (hasGit) {
-      await loadRepository('/', newId)
-    }
-  }
+watch(() => fileSystem.mounts.value.map(mount => [mount.id, mount.name, mount.available]), () => {
+  void scanMountsForGitRepos()
 })
 
 function getStatusBadgeColor(status: 'modified' | 'added' | 'deleted') {

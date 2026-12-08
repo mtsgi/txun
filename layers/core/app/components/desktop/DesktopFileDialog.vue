@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useFileDialogStore } from '../../stores/file-dialog'
-import type { FileSystemEntry } from '../../stores/filesystem'
+import type { FileRef, FileSystemEntry } from '../../stores/filesystem'
 import { isValidFsEntryName } from '../../utils/filesystem-path'
 
 const store = useFileDialogStore()
@@ -24,7 +24,9 @@ const currentLayout = ref<'grid' | 'list'>('grid')
 const entries = ref<FileSystemEntry[]>([])
 const isLoading = ref(false)
 const localError = ref<string | null>(null)
-const favorites = ref<string[]>([])
+const { favorites, load: loadFavorites } = useFileFavorites()
+const message = useFileSystemMessages()
+let loadVersion = 0
 const searchQuery = ref('')
 const backStack = ref<string[]>([])
 
@@ -37,7 +39,8 @@ const open = computed({
   }
 })
 
-const activeMountId = computed(() => fileSystem.activeMountId.value)
+const activeMountId = computed(() => store.mountId)
+const mount = computed(() => fileSystem.mounts.value.find(item => item.id === store.mountId))
 
 const breadcrumbLinks = computed(() => {
   if (cwd.value === '/') {
@@ -53,32 +56,44 @@ const breadcrumbLinks = computed(() => {
   ]
 })
 
-function loadFavorites() {
-  const saved = localStorage.getItem('file-manager-favorites')
-  if (saved) {
-    favorites.value = JSON.parse(saved)
-  } else {
-    favorites.value = ['/']
-  }
-}
-
 async function loadEntries() {
-  const mountId = activeMountId.value
-  if (!mountId) {
-    entries.value = []
-    return
-  }
+  if (!isOpen.value) return
+  const version = ++loadVersion
+  const target = { mountId: store.mountId, path: cwd.value }
+  entries.value = []
   isLoading.value = true
   localError.value = null
   try {
-    const list = await fileSystem.listDirectory(cwd.value, mountId)
-    entries.value = list
-  } catch (err) {
-    localError.value = err instanceof Error ? err.message : t('apps.fileManager.errorGeneric')
-    entries.value = []
+    await fileSystem.restoreMounts()
+    if (!mount.value?.available) return
+    const list = await fileSystem.listDirectory(target)
+    if (version === loadVersion) entries.value = list
+  } catch (error) {
+    if (version === loadVersion) localError.value = message(error)
   } finally {
-    isLoading.value = false
+    if (version === loadVersion) isLoading.value = false
   }
+}
+
+async function selectDrive(id: string, path = '/'): Promise<void> {
+  const target = fileSystem.mounts.value.find(item => item.id === id)
+  store.mountId = id
+  store.cwd = path
+  store.selectedPaths = []
+  backStack.value = []
+  if (target?.kind === 'external' && !target.available) {
+    try {
+      await fileSystem.refreshPermission(id)
+    } catch (error) {
+      localError.value = message(error)
+      return
+    }
+  }
+  await loadEntries()
+}
+
+function openFavorite(target: FileRef): void {
+  void selectDrive(target.mountId, target.path)
 }
 
 const filteredEntries = computed(() => {
@@ -155,9 +170,25 @@ function handleDoubleClick(entry: FileSystemEntry) {
   }
 }
 
-function handleConfirm() {
-  const mountId = activeMountId.value
-  if (!mountId) return
+async function handleConfirm(): Promise<void> {
+  if (!mount.value?.available || isLoading.value) return
+  const mountId = store.mountId
+  if (mode.value === 'save-file') {
+    const folder = cwd.value
+    const name = fileNameInput.value.trim()
+    if (!isValidFsEntryName(name)) return
+    try {
+      const path = fileSystem.resolvePath(folder, name)
+      const exists = await fileSystem.exists({ mountId, path })
+      if (!isOpen.value || store.mountId !== mountId || cwd.value !== folder || fileNameInput.value.trim() !== name) return
+      if (exists && !window.confirm(t('core.desktop.filesystem.replaceConfirm', { name }))) return
+      confirm(mountId, exists)
+      return
+    } catch (error) {
+      localError.value = message(error)
+      return
+    }
+  }
   confirm(mountId)
 }
 
@@ -165,22 +196,17 @@ function handleCancel() {
   cancel()
 }
 
-watch(cwd, async () => {
-  await loadEntries()
+watch([cwd, activeMountId, () => mount.value?.available], () => {
+  void loadEntries()
 })
-
-watch(activeMountId, async () => {
-  store.cwd = '/'
-  backStack.value = []
-  await loadEntries()
-})
-
 watch(isOpen, (openVal) => {
   if (openVal) {
     loadFavorites()
     void loadEntries()
     searchQuery.value = ''
     backStack.value = []
+  } else {
+    loadVersion += 1
   }
 })
 
@@ -295,16 +321,16 @@ function formatFileSize(bytes: number): string {
               <div class="section-items">
                 <button
                   v-for="fav in favorites"
-                  :key="fav"
+                  :key="`${fav.mountId}:${fav.path}`"
                   class="sidebar-item"
-                  :class="{ active: cwd === fav }"
-                  @click="goTo(fav)"
+                  :class="{ active: activeMountId === fav.mountId && cwd === fav.path }"
+                  @click="openFavorite(fav)"
                 >
                   <UIcon
                     name="i-lucide-folder"
                     class="item-icon"
                   />
-                  <span>{{ fav.split('/').filter(Boolean).pop() || '/' }}</span>
+                  <span>{{ fav.path.split('/').filter(Boolean).pop() || '/' }}</span>
                 </button>
               </div>
             </div>
@@ -323,7 +349,7 @@ function formatFileSize(bytes: number): string {
                   :key="m.id"
                   class="sidebar-item"
                   :class="{ active: activeMountId === m.id }"
-                  @click="fileSystem.setActiveMount(m.id)"
+                  @click="selectDrive(m.id)"
                 >
                   <UIcon
                     name="i-lucide-disk"
@@ -339,19 +365,11 @@ function formatFileSize(bytes: number): string {
           <main class="main-view">
             <!-- Alerts -->
             <UAlert
-              v-if="!fileSystem.isSupported.value"
-              icon="i-lucide-info"
-              color="neutral"
-              variant="soft"
-              :description="t('apps.fileManager.unsupported')"
-              class="state-alert"
-            />
-            <UAlert
-              v-else-if="!activeMountId"
+              v-if="fileSystem.isRestored.value && !mount?.available"
               icon="i-lucide-folder-search"
               color="neutral"
               variant="soft"
-              :description="t('apps.fileManager.noMounts')"
+              :description="t('core.desktop.filesystem.unavailable')"
               class="state-alert"
             />
             <UAlert
@@ -495,7 +513,7 @@ function formatFileSize(bytes: number): string {
               size="sm"
               variant="solid"
               color="primary"
-              :disabled="!activeMountId || (mode === 'save-file' && !isValidFsEntryName(fileNameInput)) || (mode === 'open-file' && selectedPaths.length === 0)"
+              :disabled="!mount?.available || isLoading || (mode === 'save-file' && !isValidFsEntryName(fileNameInput)) || (mode === 'open-file' && selectedPaths.length === 0)"
               @click="handleConfirm"
             >
               {{ mode === 'save-file' ? t('apps.fileManager.ok') : t('apps.fileManager.open') }}

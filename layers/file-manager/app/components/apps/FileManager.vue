@@ -1,9 +1,16 @@
 <script setup lang="ts">
-import type { FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
+import type { FileRef, FileSystemChange, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import { useClipboardStore, type ClipboardEntry } from '#layers/txunos-core/app/stores/clipboard'
 
-defineProps<{ windowId: string }>()
+import { sameFileRef } from '#layers/txunos-core/app/composables/useFileFavorites'
+import { basenameFsPath, dirnameFsPath, isValidFsEntryName, joinFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
+import { DesktopFileSystemError, mapFileSystemError } from '#layers/txunos-core/app/utils/filesystem-types'
+import { downloadFile, exportZip } from '../../utils/file-export'
+import { importDrop, importFileList, importHandle } from '../../utils/file-import'
+import type { ImportItem } from '../../utils/file-import'
+
+const props = defineProps<{ windowId: string }>()
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
@@ -11,39 +18,64 @@ const fileSystem = useFileSystem()
 const desktopStore = useDesktopStore()
 const clipboardStore = useClipboardStore()
 const { openApp } = useWindowManager()
+const driveManager = useDriveManagement()
+const toErrorMessage = useFileSystemMessages()
+const favoriteStore = useFileFavorites()
+const { favorites, legacy } = favoriteStore
 
 // Interfaces
 interface FileManagerTab {
   id: string
-  currentPath: string
-  backStack: string[]
-  forwardStack: string[]
+  current: FileRef
+  backStack: FileRef[]
+  forwardStack: FileRef[]
+  selectedPaths: string[]
   searchQuery: string
   recursiveSearch: boolean
 }
 
 interface ClipboardState {
   type: 'copy' | 'cut'
-  paths: string[]
-  mountId: string
+  sources: FileRef[]
+  historyId: string
 }
 
 // Persistent / Shared States
-const favorites = ref<string[]>([])
 const clipboard = useState<ClipboardState | null>('file-manager-clipboard', () => null)
 
 // UI States
 const containerRef = ref<HTMLElement | null>(null)
 const containerWidth = ref(800)
-const isCompact = computed(() => containerWidth.value < 640)
+const isCompact = computed(() => containerWidth.value < 520)
 
 const tabs = ref<FileManagerTab[]>([])
 const activeTabId = ref<string>('')
 const currentLayout = ref<'grid' | 'list'>('grid')
-const selectedItemPath = ref<string | null>(null)
 const showSidebar = ref(true)
 const isLoading = ref(false)
 const localError = ref<string | null>(null)
+const fileInput = ref<HTMLInputElement>()
+const folderInput = ref<HTMLInputElement>()
+const importTarget = ref<FileRef>()
+const transferring = ref(false)
+const processedBytes = ref(0)
+let transferController: AbortController | undefined
+const conflict = ref<{ target: FileRef, canOverwrite: boolean }>()
+const conflictName = ref('')
+type ConflictChoice = 'overwrite' | 'skip' | 'rename' | 'cancel'
+let resolveConflict: ((choice: ConflictChoice, name?: string) => void) | undefined
+
+const driveKinds = ['internal', 'external'] as const
+const expanded = reactive(new Set<string>())
+const treeChildren = reactive(new Map<string, FileSystemEntry[]>())
+const treeErrors = reactive(new Map<string, string>())
+const treeVersions = new Map<string, number>()
+const splitPanels = computed(() => showSidebar.value
+  ? [
+      { id: 'sidebar', slot: 'sidebar' as const, defaultSize: isCompact.value ? 40 : 28, minSize: 16, maxSize: 55 },
+      { id: 'listing', slot: 'listing' as const, minSize: 40 }
+    ]
+  : [{ id: 'listing', slot: 'listing' as const, minSize: 40 }])
 
 // Search states
 const searchResults = ref<FileSystemEntry[]>([])
@@ -86,16 +118,18 @@ const activeTab = computed(() => {
   return tabs.value.find(t => t.id === activeTabId.value) || tabs.value[0]
 })
 
-// Breadcrumbs
+const current = computed(() => activeTab.value?.current)
+const activeMount = computed(() => fileSystem.mounts.value.find(mount => mount.id === current.value?.mountId))
+
+function mountLabel(id: string): string {
+  return fileSystem.mounts.value.find(mount => mount.id === id)?.name ?? id
+}
+
 const breadcrumbLinks = computed(() => {
-  const tab = activeTab.value
-  if (!tab) return []
-  if (tab.currentPath === '/') {
-    return [{ label: '/', onClick: () => goTo('/') }]
-  }
-  const parts = tab.currentPath.split('/').filter(Boolean)
+  if (!current.value) return []
+  const parts = current.value.path.split('/').filter(Boolean)
   return [
-    { label: '/', onClick: () => goTo('/') },
+    { label: mountLabel(current.value.mountId), onClick: () => goTo('/') },
     ...parts.map((part, i) => ({
       label: part,
       onClick: () => goTo('/' + parts.slice(0, i + 1).join('/'))
@@ -109,10 +143,10 @@ const entries = ref<FileSystemEntry[]>([])
 const displayedEntries = computed(() => {
   const tab = activeTab.value
   if (!tab) return []
-  if (tab.searchQuery) {
-    return searchResults.value
-  }
-  return entries.value
+  if (!tab.searchQuery) return entries.value
+  return tab.recursiveSearch
+    ? searchResults.value
+    : entries.value.filter(entry => entry.name.toLowerCase().includes(tab.searchQuery.toLowerCase()))
 })
 
 // Methods
@@ -120,32 +154,35 @@ function generateId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
 }
 
-function loadFavorites() {
-  const saved = localStorage.getItem('file-manager-favorites')
-  if (saved) {
-    favorites.value = JSON.parse(saved)
-  } else {
-    favorites.value = ['/']
+function isFavorite(target: FileRef): boolean {
+  return favorites.value.some(item => sameFileRef(item, target))
+}
+
+function toggleFavorite(target: FileRef): void {
+  const removing = isFavorite(target)
+  favoriteStore.toggle(target)
+  notify(t(removing ? 'apps.fileManager.unpinFromFavorites' : 'apps.fileManager.pinToFavorites'), { type: 'success' })
+}
+
+async function assignFavorite(path: string): Promise<void> {
+  if (!current.value || !activeMount.value?.available) return
+  const target = { mountId: current.value.mountId, path }
+  if (!window.confirm(t('apps.fileManager.assignFavorite', { path, drive: mountLabel(target.mountId) }))) return
+  try {
+    if (!await fileSystem.exists(target)) throw new DesktopFileSystemError('NOT_FOUND', 'Favorite does not exist', path)
+    favoriteStore.assign(target)
+  } catch (error) {
+    localError.value = toErrorMessage(error)
   }
 }
 
-function toggleFavorite(path: string) {
-  if (favorites.value.includes(path)) {
-    favorites.value = favorites.value.filter(p => p !== path)
-    notify(t('apps.fileManager.unpinFromFavorites'), { type: 'success' })
-  } else {
-    favorites.value.push(path)
-    notify(t('apps.fileManager.pinToFavorites'), { type: 'success' })
-  }
-  localStorage.setItem('file-manager-favorites', JSON.stringify(favorites.value))
-}
-
-function createTab(path = '/') {
+function createTab(target: FileRef = current.value ?? { mountId: fileSystem.defaultMountId, path: '/' }): void {
   const newTab: FileManagerTab = {
     id: generateId(),
-    currentPath: path,
+    current: { ...target },
     backStack: [],
     forwardStack: [],
+    selectedPaths: [],
     searchQuery: '',
     recursiveSearch: false
   }
@@ -170,7 +207,8 @@ function closeTab(id: string) {
 function duplicateTab(tab: FileManagerTab) {
   const newTab: FileManagerTab = {
     id: generateId(),
-    currentPath: tab.currentPath,
+    current: { ...tab.current },
+    selectedPaths: [...tab.selectedPaths],
     backStack: [...tab.backStack],
     forwardStack: [...tab.forwardStack],
     searchQuery: tab.searchQuery,
@@ -180,112 +218,175 @@ function duplicateTab(tab: FileManagerTab) {
   activeTabId.value = newTab.id
 }
 
-async function loadEntries() {
-  const mountId = fileSystem.activeMountId.value
-  const tab = activeTab.value
-  if (!mountId || !tab) {
+let listingVersion = 0
+async function loadEntries(clear = true): Promise<void> {
+  const version = ++listingVersion
+  const target = current.value
+  if (clear) {
     entries.value = []
-    return
+    localError.value = null
   }
-
-  isLoading.value = true
-  localError.value = null
-  try {
-    entries.value = await fileSystem.listDirectory(tab.currentPath, mountId)
-  } catch (error) {
-    localError.value = toErrorMessage(error)
+  if (!target || !activeMount.value?.available) {
     entries.value = []
-  } finally {
     isLoading.value = false
-  }
-}
-
-async function searchRecursive(startPath: string, query: string, mountId: string, maxDepth = 5): Promise<FileSystemEntry[]> {
-  const results: FileSystemEntry[] = []
-  const q = query.toLowerCase()
-
-  async function traverse(currentPath: string, depth: number) {
-    if (depth > maxDepth) return
-    try {
-      const list = await fileSystem.listDirectory(currentPath, mountId)
-      for (const entry of list) {
-        if (entry.name.toLowerCase().includes(q)) {
-          results.push(entry)
-        }
-        if (entry.kind === 'directory') {
-          await traverse(entry.path, depth + 1)
-        }
-      }
-    } catch {
-      // Ignore reading errors on specific folders
-    }
-  }
-
-  await traverse(startPath, 1)
-  return results
-}
-
-async function performSearch() {
-  const tab = activeTab.value
-  const mountId = fileSystem.activeMountId.value
-  if (!tab || !tab.searchQuery || !mountId) {
-    searchResults.value = []
     return
   }
 
-  if (tab.recursiveSearch) {
-    isSearching.value = true
-    try {
-      searchResults.value = await searchRecursive(tab.currentPath, tab.searchQuery, mountId)
-    } finally {
-      isSearching.value = false
+  isLoading.value = clear
+  try {
+    const result = await fileSystem.listDirectory(target)
+    if (version === listingVersion) entries.value = result
+  } catch (error) {
+    if (version === listingVersion) {
+      localError.value = toErrorMessage(error)
+      entries.value = []
     }
-  } else {
-    searchResults.value = entries.value.filter(e => e.name.toLowerCase().includes(tab.searchQuery.toLowerCase()))
+  } finally {
+    if (version === listingVersion) isLoading.value = false
   }
 }
 
-function navigateTo(path: string) {
+let searchVersion = 0
+async function performSearch(): Promise<void> {
+  const version = ++searchVersion
   const tab = activeTab.value
-  if (!tab || tab.currentPath === path) return
+  searchResults.value = []
+  if (!tab?.recursiveSearch || !tab.searchQuery || !activeMount.value?.available) {
+    isSearching.value = false
+    return
+  }
+  const query = tab.searchQuery.toLowerCase()
+  const results: FileSystemEntry[] = []
 
-  tab.backStack.push(tab.currentPath)
+  async function visit(target: FileRef, depth: number): Promise<void> {
+    if (depth > 5 || version !== searchVersion) return
+    const contents = await fileSystem.listDirectory(target).catch(() => [])
+    for (const entry of contents) {
+      if (entry.name.toLowerCase().includes(query)) results.push(entry)
+      if (entry.kind === 'directory') await visit(entry, depth + 1)
+    }
+  }
+
+  isSearching.value = true
+  try {
+    await visit(tab.current, 1)
+    if (version === searchVersion) searchResults.value = results
+  } finally {
+    if (version === searchVersion) isSearching.value = false
+  }
+}
+
+function showLocation(tab: FileManagerTab, target: FileRef): void {
+  tab.current = { mountId: target.mountId, path: target.path }
+  tab.searchQuery = ''
+  tab.selectedPaths = []
+}
+
+function navigateTo(target: FileRef): void {
+  const tab = activeTab.value
+  if (!tab || sameFileRef(tab.current, target)) return
+  tab.backStack.push(tab.current)
   tab.forwardStack = []
-  tab.currentPath = path
-  tab.searchQuery = ''
-  selectedItemPath.value = null
+  showLocation(tab, target)
 }
 
-function goTo(path: string) {
-  navigateTo(path)
+function goTo(path: string): void {
+  if (current.value) navigateTo({ ...current.value, path })
 }
 
-function goBack() {
+function goBack(): void {
   const tab = activeTab.value
-  if (!tab || tab.backStack.length === 0) return
-  const prev = tab.backStack.pop()!
-  tab.forwardStack.push(tab.currentPath)
-  tab.currentPath = prev
-  tab.searchQuery = ''
-  selectedItemPath.value = null
+  const previous = tab?.backStack.pop()
+  if (!tab || !previous) return
+  tab.forwardStack.push(tab.current)
+  showLocation(tab, previous)
 }
 
-function goForward() {
+function goForward(): void {
   const tab = activeTab.value
-  if (!tab || tab.forwardStack.length === 0) return
-  const next = tab.forwardStack.pop()!
-  tab.backStack.push(tab.currentPath)
-  tab.currentPath = next
-  tab.searchQuery = ''
-  selectedItemPath.value = null
+  const next = tab?.forwardStack.pop()
+  if (!tab || !next) return
+  tab.backStack.push(tab.current)
+  showLocation(tab, next)
 }
 
-function goUp() {
+function goUp(): void {
+  if (current.value) goTo(dirnameFsPath(current.value.path))
+}
+
+function keyFor(target: FileRef): string {
+  return JSON.stringify([target.mountId, target.path])
+}
+
+async function loadTree(target: FileRef): Promise<void> {
+  const key = keyFor(target)
+  const version = (treeVersions.get(key) ?? 0) + 1
+  treeVersions.set(key, version)
+  treeErrors.delete(key)
+  try {
+    const contents = await fileSystem.listDirectory(target)
+    if (version === treeVersions.get(key)) treeChildren.set(key, contents.filter(entry => entry.kind === 'directory'))
+  } catch (error) {
+    if (version === treeVersions.get(key)) {
+      treeChildren.delete(key)
+      treeErrors.set(key, toErrorMessage(error))
+    }
+  }
+}
+
+function toggleTree(target: FileRef): void {
+  const key = keyFor(target)
+  if (expanded.has(key)) {
+    expanded.delete(key)
+  } else {
+    expanded.add(key)
+    void loadTree(target)
+  }
+}
+
+function treeRows(mountId: string): { entry: FileSystemEntry, depth: number }[] {
+  const rows: { entry: FileSystemEntry, depth: number }[] = []
+  function walk(target: FileRef, depth: number): void {
+    const key = keyFor(target)
+    if (!expanded.has(key)) return
+    for (const entry of treeChildren.get(key) ?? []) {
+      rows.push({ entry, depth })
+      walk(entry, depth + 1)
+    }
+  }
+  walk({ mountId, path: '/' }, 1)
+  return rows
+}
+
+async function selectTreeLocation(target: FileRef): Promise<void> {
+  const mount = fileSystem.mounts.value.find(drive => drive.id === target.mountId)
+  navigateTo(target)
+  if (isCompact.value) showSidebar.value = false
+  if (mount?.kind === 'external' && !mount.available) {
+    try {
+      await fileSystem.refreshPermission(mount.id)
+    } catch (error) {
+      localError.value = toErrorMessage(error)
+    }
+  }
+}
+
+function selectEntry(entry: FileSystemEntry, event: MouseEvent): void {
   const tab = activeTab.value
-  if (!tab || tab.currentPath === '/') return
-  const parts = tab.currentPath.split('/').filter(Boolean)
-  parts.pop()
-  navigateTo('/' + parts.join('/'))
+  if (!tab) return
+  if (event.ctrlKey || event.metaKey || event.shiftKey) {
+    tab.selectedPaths = tab.selectedPaths.includes(entry.path)
+      ? tab.selectedPaths.filter(path => path !== entry.path)
+      : [...tab.selectedPaths, entry.path]
+  } else {
+    tab.selectedPaths = [entry.path]
+  }
+}
+
+function selection(entry?: FileSystemEntry): FileSystemEntry[] {
+  const selected = activeTab.value?.selectedPaths ?? []
+  if (entry && !selected.includes(entry.path)) return [entry]
+  return displayedEntries.value.filter(item => selected.includes(item.path))
 }
 
 // File Launcher helper
@@ -297,7 +398,7 @@ function getAssociatedApp(path: string): string | null {
 async function openFile(entry: FileSystemEntry, forceAppId?: string) {
   const appId = forceAppId || getAssociatedApp(entry.path)
   if (appId) {
-    openApp(appId, { args: { path: entry.path } })
+    openApp(appId, { args: { path: entry.path, mountId: entry.mountId } })
   } else {
     showAppChooserModal(entry)
   }
@@ -305,156 +406,243 @@ async function openFile(entry: FileSystemEntry, forceAppId?: string) {
 
 async function handleDoubleClick(entry: FileSystemEntry) {
   if (entry.kind === 'directory') {
-    navigateTo(entry.path)
+    navigateTo(entry)
   } else {
     await openFile(entry)
   }
 }
 
-// Clipboard Methods
-function handleCopy(entry: FileSystemEntry) {
-  if (!fileSystem.activeMountId.value) return
-  clipboard.value = {
-    type: 'copy',
-    paths: [entry.path],
-    mountId: fileSystem.activeMountId.value
-  }
-  clipboardStore.copyFiles([entry.path], {
-    mountId: fileSystem.activeMountId.value,
-    isCut: false
-  })
-  notify(t('apps.fileManager.copy'), { type: 'success' })
+function copySelection(entry: FileSystemEntry, type: ClipboardState['type']): void {
+  const selected = selection(entry)
+  const mountId = entry.mountId
+  const sources = selected.filter(item => item.mountId === mountId).map(item => ({ mountId, path: item.path }))
+  const history = clipboardStore.copyFiles(sources.map(item => item.path), { mountId, isCut: type === 'cut' })
+  clipboard.value = { type, sources, historyId: history.id }
+  notify(t(`apps.fileManager.${type}`), { type: 'success' })
 }
 
-function handleCut(entry: FileSystemEntry) {
-  if (!fileSystem.activeMountId.value) return
-  clipboard.value = {
-    type: 'cut',
-    paths: [entry.path],
-    mountId: fileSystem.activeMountId.value
-  }
-  clipboardStore.copyFiles([entry.path], {
-    mountId: fileSystem.activeMountId.value,
-    isCut: true
+function chooseConflict(target: FileRef, canOverwrite: boolean): Promise<{ choice: ConflictChoice, name?: string }> {
+  conflictName.value = basenameFsPath(target.path)
+  conflict.value = { target, canOverwrite }
+  return new Promise((resolve) => {
+    resolveConflict = (choice, name) => resolve({ choice, name })
   })
-  notify(t('apps.fileManager.cut'), { type: 'success' })
 }
 
-async function handlePaste() {
-  const clip = clipboard.value
-  const tab = activeTab.value
-  if (!clip || !tab || !fileSystem.activeMountId.value) return
+function finishConflict(choice: ConflictChoice): void {
+  const resolve = resolveConflict
+  resolveConflict = undefined
+  conflict.value = undefined
+  resolve?.(choice, choice === 'rename' ? conflictName.value : undefined)
+}
 
-  isLoading.value = true
+async function withConflict(
+  destination: FileRef,
+  operation: (target: FileRef, overwrite: boolean) => Promise<void>,
+  signal: AbortSignal
+): Promise<'done' | 'skip' | 'cancel'> {
+  let target = destination
+  let overwrite = false
+  while (true) {
+    signal.throwIfAborted()
+    try {
+      await operation(target, overwrite)
+      return 'done'
+    } catch (error) {
+      const code = mapFileSystemError(error).code
+      if (code !== 'ALREADY_EXISTS' && code !== 'TYPE_CONFLICT') throw error
+      const { choice, name } = await chooseConflict(target, code === 'ALREADY_EXISTS' && !overwrite)
+      if (choice === 'skip' || choice === 'cancel') return choice
+      overwrite = choice === 'overwrite'
+      if (choice === 'rename' && name) target = { ...target, path: joinFsPath(dirnameFsPath(target.path), name) }
+    }
+  }
+}
+
+async function runTransfer(operation: (signal: AbortSignal, progress: (bytes: number) => void) => Promise<void>): Promise<void> {
+  if (transferring.value) return
+  const controller = new AbortController()
+  transferController = controller
+  transferring.value = true
+  processedBytes.value = 0
+  localError.value = null
   try {
-    for (const srcPath of clip.paths) {
-      const filename = srcPath.split('/').filter(Boolean).pop()!
-      const destPath = fileSystem.resolvePath(tab.currentPath, filename)
-      if (clip.type === 'copy') {
-        await fileSystem.copy(srcPath, destPath, clip.mountId)
-      } else {
-        await fileSystem.move(srcPath, destPath, clip.mountId)
+    await operation(controller.signal, (bytes) => {
+      processedBytes.value = bytes
+    })
+  } catch (error) {
+    if (!controller.signal.aborted && mapFileSystemError(error).code !== 'CANCELLED') localError.value = toErrorMessage(error)
+  } finally {
+    transferring.value = false
+    transferController = undefined
+  }
+}
+
+async function handlePaste(clip = clipboard.value): Promise<void> {
+  const base = current.value
+  if (!clip || !base || !activeMount.value?.available) return
+  await runTransfer(async (signal, progress) => {
+    let bytes = 0
+    for (const source of clip.sources) {
+      const target = { ...base, path: joinFsPath(base.path, basenameFsPath(source.path)) }
+      let size = 0
+      const result = await withConflict(target, async (destination, overwrite) => {
+        const operation = clip.type === 'cut' ? fileSystem.move : fileSystem.copy
+        await operation(source, destination, {
+          overwrite, signal, onProgress: (count) => {
+            size = count
+            progress(bytes + count)
+          }
+        })
+      }, signal)
+      if (result === 'cancel') break
+      if (result === 'done') {
+        bytes += size
+        if (clip.type === 'cut') {
+          const remaining = clipboard.value?.historyId === clip.historyId
+            ? clipboard.value.sources.filter(item => !sameFileRef(item, source))
+            : clip.sources.filter(item => !sameFileRef(item, source))
+          // 元を削除できた項目だけを現在のカット状態と履歴から除く。
+          clipboardStore.consumeCutFile(clip.historyId, source.path)
+          if (clipboard.value?.historyId === clip.historyId) {
+            clipboard.value = remaining.length ? { ...clip, sources: remaining } : null
+          }
+        }
       }
     }
-    if (clip.type === 'cut') {
-      clipboard.value = null
-    }
-    await loadEntries()
-  } catch (error) {
-    localError.value = toErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+  })
 }
 
-async function handleExternalPasteFiles(e: Event) {
-  const customEvent = e as CustomEvent<{ entry?: ClipboardEntry }>
-  const entry = customEvent.detail?.entry
-  if (!entry || entry.type !== 'files') return
-
-  const paths = entry.metadata?.paths || []
-  const mountId = entry.metadata?.mountId || fileSystem.activeMountId.value
-  const isCut = !!entry.metadata?.isCut
-  const tab = activeTab.value
-
-  if (paths.length === 0 || !tab || !mountId || !fileSystem.activeMountId.value) return
-
-  isLoading.value = true
-  try {
-    for (const srcPath of paths) {
-      const filename = srcPath.split('/').filter(Boolean).pop()!
-      const destPath = fileSystem.resolvePath(tab.currentPath, filename)
-      if (!isCut) {
-        await fileSystem.copy(srcPath, destPath, mountId)
-      } else {
-        await fileSystem.move(srcPath, destPath, mountId)
-      }
-    }
-    notify(t('apps.fileManager.paste'), { type: 'success' })
-    await loadEntries()
-  } catch (error) {
-    localError.value = toErrorMessage(error)
-  } finally {
-    isLoading.value = false
-  }
+function handleExternalPasteFiles(event: Event): void {
+  const detail = (event as CustomEvent<{ entry?: ClipboardEntry, target?: HTMLElement }>).detail
+  if (detail.target && !containerRef.value?.contains(detail.target)) return
+  if (!detail.target && desktopStore.focusedWindowId !== props.windowId) return
+  const entry = detail.entry
+  const mountId = entry?.metadata?.mountId
+  if (entry?.type !== 'files' || !mountId || !entry.metadata?.paths?.length) return
+  void handlePaste({
+    type: entry.metadata.isCut ? 'cut' : 'copy',
+    sources: entry.metadata.paths.map(path => ({ mountId, path })),
+    historyId: entry.id
+  })
 }
 
-// File actions
-async function createFolder() {
-  const tab = activeTab.value
-  if (!tab || !fileSystem.activeMountId.value) return
-  const name = window.prompt(t('apps.fileManager.newFolderPrompt'))?.trim()
+async function createEntry(kind: 'file' | 'directory'): Promise<void> {
+  const base = current.value
+  if (!base || !activeMount.value?.available) return
+  const name = window.prompt(t(kind === 'file' ? 'apps.fileManager.newFilePrompt' : 'apps.fileManager.newFolderPrompt'))?.trim()
   if (!name) return
-
   try {
-    const targetPath = fileSystem.resolvePath(tab.currentPath, name)
-    await fileSystem.mkdir(targetPath, fileSystem.activeMountId.value, false)
-    await loadEntries()
-  } catch (error) {
-    localError.value = toErrorMessage(error)
-  }
-}
-
-async function createFile() {
-  const tab = activeTab.value
-  if (!tab || !fileSystem.activeMountId.value) return
-  const name = window.prompt(t('apps.fileManager.newFilePrompt'))?.trim()
-  if (!name) return
-
-  try {
-    const targetPath = fileSystem.resolvePath(tab.currentPath, name)
-    await fileSystem.touch(targetPath, fileSystem.activeMountId.value)
-    await loadEntries()
+    if (!isValidFsEntryName(name)) throw new DesktopFileSystemError('INVALID_PATH', 'Invalid entry name', name)
+    const target = { ...base, path: joinFsPath(base.path, name) }
+    if (kind === 'file') await fileSystem.writeTextFile(target, '')
+    else await fileSystem.mkdir(target, false, true)
   } catch (error) {
     localError.value = toErrorMessage(error)
   }
 }
 
 async function renameEntry(entry: FileSystemEntry) {
-  if (!fileSystem.activeMountId.value) return
   const nextName = window.prompt(t('apps.fileManager.renamePrompt'), entry.name)?.trim()
   if (!nextName || nextName === entry.name) return
-
   try {
-    await fileSystem.rename(entry.path, nextName, fileSystem.activeMountId.value)
-    await loadEntries()
+    await fileSystem.rename(entry, nextName)
   } catch (error) {
     localError.value = toErrorMessage(error)
   }
 }
 
 async function deleteEntry(entry: FileSystemEntry) {
-  if (!fileSystem.activeMountId.value) return
-  const accepted = window.confirm(t('apps.fileManager.deleteConfirm', { name: entry.name }))
-  if (!accepted) return
-
+  if (!window.confirm(t('apps.fileManager.deleteConfirm', { name: entry.name }))) return
   try {
-    await fileSystem.deleteEntry(entry.path, fileSystem.activeMountId.value, entry.kind === 'directory')
-    await loadEntries()
+    await fileSystem.deleteEntry(entry, entry.kind === 'directory')
   } catch (error) {
     localError.value = toErrorMessage(error)
   }
 }
+
+async function importItems(base: FileRef, getItems: () => Promise<ImportItem[]>): Promise<void> {
+  await runTransfer(async (signal, progress) => {
+    const items = await getItems()
+    let bytes = 0
+
+    async function write(item: ImportItem, target: FileRef, overwrite: boolean): Promise<void> {
+      signal.throwIfAborted()
+      if (item.kind === 'directory') {
+        await fileSystem.mkdir(target, false, !overwrite)
+        for (const child of item.children) await write(child, { ...target, path: joinFsPath(target.path, child.name) }, overwrite)
+      } else {
+        await fileSystem.writeFile(target, item.file, { overwrite, signal, onProgress: count => progress(bytes + count) })
+        bytes += item.file.size
+      }
+    }
+
+    for (const item of items) {
+      const target = { ...base, path: joinFsPath(base.path, item.name) }
+      const result = await withConflict(target, (destination, overwrite) => write(item, destination, overwrite), signal)
+      if (result === 'cancel') break
+    }
+  })
+}
+
+function pickFiles(folder = false): void {
+  const base = current.value
+  if (!base || !activeMount.value?.available || transferring.value) return
+  if (folder && (!folderInput.value || !('webkitdirectory' in folderInput.value))) {
+    type Picker = (options: { mode: 'read' }) => Promise<FileSystemDirectoryHandle>
+    const picker = (window as Window & { showDirectoryPicker?: Picker }).showDirectoryPicker
+    if (!picker) {
+      localError.value = t('apps.fileManager.folderImportUnsupported')
+      return
+    }
+    const picking = picker.call(window, { mode: 'read' })
+    void importItems(base, async () => [await importHandle(await picking)])
+    return
+  }
+  importTarget.value = { ...base }
+  const input = folder ? folderInput.value : fileInput.value
+  if (input) {
+    input.value = ''
+    input.click()
+  }
+}
+
+function importPicked(event: Event): void {
+  const base = importTarget.value
+  const files = (event.target as HTMLInputElement).files
+  importTarget.value = undefined
+  if (base && files?.length) void importItems(base, async () => importFileList(files))
+}
+
+function onDrop(event: DragEvent): void {
+  const data = event.dataTransfer
+  const base = current.value
+  if (!data || !base || !activeMount.value?.available || transferring.value) return
+  const pending = importDrop(data)
+  void importItems(base, () => pending)
+}
+
+async function exportSelection(entry?: FileSystemEntry): Promise<void> {
+  const items = selection(entry)
+  if (!items.length) return
+  await runTransfer(async (signal, onProgress) => {
+    const first = items[0]!
+    if (items.length === 1 && first.kind === 'file') {
+      const file = await fileSystem.readFileBlob(first)
+      signal.throwIfAborted()
+      downloadFile(file, first.name)
+    } else {
+      await exportZip(fileSystem, items, { signal, onProgress })
+    }
+  })
+}
+
+const transferMenu = computed(() => [
+  { label: t('apps.fileManager.importFiles'), icon: 'i-lucide-upload', onSelect: () => pickFiles() },
+  { label: t('apps.fileManager.importFolder'), icon: 'i-lucide-folder-up', onSelect: () => pickFiles(true) },
+  { label: t('apps.fileManager.exportSelection'), icon: 'i-lucide-download', disabled: !selection().length, onSelect: () => void exportSelection() },
+  { label: t('apps.fileManager.paste'), icon: 'i-lucide-clipboard-paste', disabled: !clipboard.value, onSelect: () => void handlePaste() }
+])
 
 // Modals trigger
 function showAppChooserModal(entry: FileSystemEntry) {
@@ -476,11 +664,6 @@ function showProperties(entry: FileSystemEntry) {
 }
 
 // Helpers
-function toErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  return t('apps.fileManager.errorGeneric')
-}
-
 function getFileIcon(entry: FileSystemEntry): string {
   if (entry.kind === 'directory') return 'i-lucide-folder'
   const ext = '.' + entry.path.split('.').pop()?.toLowerCase()
@@ -534,10 +717,8 @@ function isImageFile(path: string): boolean {
 }
 
 async function setEntryAsWallpaper(entry: FileSystemEntry): Promise<void> {
-  const mountId = fileSystem.activeMountId.value
-  if (!mountId) return
   try {
-    const blob = await fileSystem.readFileBlob(entry.path, mountId)
+    const blob = await fileSystem.readFileBlob(entry)
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -554,7 +735,7 @@ async function setEntryAsWallpaper(entry: FileSystemEntry): Promise<void> {
 // Menus and context items mapping
 const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
   const isDir = entry.kind === 'directory'
-  const isPinned = favorites.value.includes(entry.path)
+  const isPinned = isFavorite(entry)
   const isImage = !isDir && isImageFile(entry.path)
   const menu: { label: string, icon: string, onSelect: () => void, color?: 'error' }[][] = [
     [
@@ -566,19 +747,19 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
       {
         label: t('apps.fileManager.openInNewTab'),
         icon: 'i-lucide-plus',
-        onSelect: () => createTab(entry.path)
+        onSelect: () => isDir ? createTab(entry) : void openFile(entry)
       }
     ],
     [
       {
         label: t('apps.fileManager.cut'),
         icon: 'i-lucide-scissors',
-        onSelect: () => handleCut(entry)
+        onSelect: () => copySelection(entry, 'cut')
       },
       {
         label: t('apps.fileManager.copy'),
         icon: 'i-lucide-copy',
-        onSelect: () => handleCopy(entry)
+        onSelect: () => copySelection(entry, 'copy')
       }
     ],
     ...(isImage
@@ -594,7 +775,7 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
       {
         label: isPinned ? t('apps.fileManager.unpinFromFavorites') : t('apps.fileManager.pinToFavorites'),
         icon: 'i-lucide-pin',
-        onSelect: () => toggleFavorite(entry.path)
+        onSelect: () => toggleFavorite(entry)
       }
     ],
     [
@@ -611,6 +792,11 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
       }
     ],
     [
+      {
+        label: t('apps.fileManager.exportSelection'),
+        icon: 'i-lucide-download',
+        onSelect: () => void exportSelection(entry)
+      },
       {
         label: t('apps.fileManager.properties'),
         icon: 'i-lucide-info',
@@ -631,7 +817,7 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
     menu[0].push({
       label: t('apps.gitViewer.openInGitViewer'),
       icon: 'i-lucide-git-branch',
-      onSelect: () => openApp('git-viewer', { args: { path: entry.path } })
+      onSelect: () => openApp('git-viewer', { args: { path: entry.path, mountId: entry.mountId } })
     })
   }
   return menu
@@ -658,12 +844,12 @@ const backgroundContextMenuItems = computed(() => [
     {
       label: t('apps.fileManager.newFolder'),
       icon: 'i-lucide-folder-plus',
-      onSelect: () => createFolder()
+      onSelect: () => createEntry('directory')
     },
     {
       label: t('apps.fileManager.newFile'),
       icon: 'i-lucide-file-plus',
-      onSelect: () => createFile()
+      onSelect: () => createEntry('file')
     }
   ],
   [
@@ -700,66 +886,85 @@ const tabContextMenuItems = computed(() => (tab: FileManagerTab) => [
   ]
 ])
 
-// Watchers and Lifecycle
-watch(() => fileSystem.activeMountId.value, async () => {
-  if (tabs.value.length === 0) {
-    createTab('/')
+function affectsDirectory(change: FileRef, directory: FileRef): boolean {
+  return change.mountId === directory.mountId
+    && (dirnameFsPath(change.path) === directory.path || change.path === directory.path
+      || directory.path.startsWith(change.path + '/'))
+}
+
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+let needsViewRefresh = false
+const changedTrees = new Map<string, FileRef>()
+function refreshOnChange(change: FileSystemChange): void {
+  if ('mountId' in change) {
+    if (current.value?.mountId === change.mountId) needsViewRefresh = true
+    for (const key of expanded) {
+      const [mountId, path] = JSON.parse(key) as [string, string]
+      if (mountId === change.mountId) changedTrees.set(key, { mountId, path })
+    }
   } else {
-    tabs.value.forEach((tab) => {
-      tab.currentPath = '/'
-      tab.backStack = []
-      tab.forwardStack = []
-      tab.searchQuery = ''
-    })
+    const refs = 'source' in change ? [change.source, change.target] : [change.target]
+    const target = current.value
+    if (target && refs.some(ref => affectsDirectory(ref, target)
+      || (activeTab.value?.recursiveSearch && ref.mountId === target.mountId
+        && ref.path.startsWith(target.path === '/' ? '/' : target.path + '/')))) {
+      needsViewRefresh = true
+    }
+    for (const key of expanded) {
+      const [mountId, path] = JSON.parse(key) as [string, string]
+      const target = { mountId, path }
+      if (refs.some(ref => affectsDirectory(ref, target))) changedTrees.set(key, target)
+    }
   }
-  await loadEntries()
-})
+  if (refreshTimer || (!needsViewRefresh && !changedTrees.size)) return
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined
+    if (needsViewRefresh) {
+      needsViewRefresh = false
+      void loadEntries(false)
+      void performSearch()
+    }
+    for (const target of changedTrees.values()) void loadTree(target)
+    changedTrees.clear()
+  }, 40)
+}
 
-watch([activeTabId, () => activeTab.value?.currentPath], async () => {
-  await loadEntries()
+const unsubscribe = fileSystem.subscribe(refreshOnChange)
+let resizeObserver: ResizeObserver | undefined
+watch([activeTabId, current, () => activeMount.value?.available], () => {
+  void loadEntries()
+}, { flush: 'sync' })
+watch([activeTabId, current, () => activeTab.value?.searchQuery, () => activeTab.value?.recursiveSearch], () => {
+  void performSearch()
 })
-
-watch(() => activeTab.value?.searchQuery, async (q) => {
-  if (!q) {
-    searchResults.value = []
-  } else {
-    await performSearch()
-  }
-})
-
-watch(() => activeTab.value?.recursiveSearch, async () => {
-  await performSearch()
-})
-
 watch(isCompact, (compact) => {
-  if (compact) {
-    showSidebar.value = false
-  } else {
-    showSidebar.value = true
-  }
+  showSidebar.value = !compact
 })
 
 onMounted(async () => {
   if (containerRef.value) {
     containerWidth.value = containerRef.value.clientWidth
-    const ro = new ResizeObserver((entries) => {
-      const entry = entries[0]
+    resizeObserver = new ResizeObserver(([entry]) => {
       if (entry) containerWidth.value = entry.contentRect.width
     })
-    ro.observe(containerRef.value)
-    onUnmounted(() => ro.disconnect())
+    resizeObserver.observe(containerRef.value)
   }
-
-  await fileSystem.restoreMounts()
-  loadFavorites()
-  if (tabs.value.length === 0) {
-    createTab('/')
-  }
-  await loadEntries()
   window.addEventListener('txun:clipboard-paste-files', handleExternalPasteFiles)
-  onUnmounted(() => {
-    window.removeEventListener('txun:clipboard-paste-files', handleExternalPasteFiles)
-  })
+  favoriteStore.load()
+  const args = desktopStore.windows.find(window => window.id === props.windowId)?.args
+  const mountId = typeof args?.mountId === 'string' ? args.mountId : fileSystem.defaultMountId
+  const path = typeof args?.path === 'string' ? fileSystem.resolvePath('/', args.path) : '/'
+  createTab({ mountId, path })
+  await fileSystem.restoreMounts()
+})
+
+onScopeDispose(() => {
+  unsubscribe()
+  resizeObserver?.disconnect()
+  clearTimeout(refreshTimer)
+  transferController?.abort()
+  finishConflict('cancel')
+  window.removeEventListener('txun:clipboard-paste-files', handleExternalPasteFiles)
 })
 </script>
 
@@ -785,7 +990,7 @@ onMounted(async () => {
               name="i-lucide-folder"
               class="tab-folder-icon"
             />
-            <span class="tab-label">{{ tab.currentPath.split('/').filter(Boolean).pop() || '/' }}</span>
+            <span class="tab-label">{{ basenameFsPath(tab.current.path) || mountLabel(tab.current.mountId) }}</span>
             <UButton
               v-if="tabs.length > 1"
               size="xs"
@@ -793,6 +998,7 @@ onMounted(async () => {
               color="neutral"
               icon="i-lucide-x"
               class="tab-close-btn"
+              :aria-label="t('apps.fileManager.closeTab')"
               @click.stop="closeTab(tab.id)"
             />
           </div>
@@ -803,7 +1009,8 @@ onMounted(async () => {
           color="neutral"
           icon="i-lucide-plus"
           class="tab-add-btn"
-          @click="createTab('/')"
+          :aria-label="t('apps.fileManager.newTab')"
+          @click="createTab()"
         />
       </div>
     </div>
@@ -832,7 +1039,7 @@ onMounted(async () => {
           variant="ghost"
           color="neutral"
           icon="i-lucide-arrow-up"
-          :disabled="!activeTab || activeTab.currentPath === '/'"
+          :disabled="!activeTab || activeTab.current.path === '/'"
           @click="goUp"
         />
         <UButton
@@ -841,7 +1048,7 @@ onMounted(async () => {
           color="neutral"
           icon="i-lucide-refresh-cw"
           :loading="isLoading"
-          @click="loadEntries"
+          @click="loadEntries()"
         />
       </div>
 
@@ -875,6 +1082,17 @@ onMounted(async () => {
           </UDropdownMenu>
         </div>
 
+        <UDropdownMenu :items="transferMenu">
+          <UButton
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-arrow-down-up"
+            :aria-label="t('apps.fileManager.transferMenu')"
+            :disabled="!activeMount?.available || transferring"
+          />
+        </UDropdownMenu>
+
         <div class="layout-toggle">
           <UButton
             size="sm"
@@ -895,229 +1113,320 @@ onMounted(async () => {
     </div>
 
     <!-- Main Workspace -->
-    <div class="workspace-area">
-      <!-- Sidebar -->
-      <div
-        v-if="showSidebar && isCompact"
-        class="sidebar-backdrop"
-        @click="showSidebar = false"
-      />
-      <Transition name="sidebar-slide">
-        <aside
-          v-if="showSidebar"
-          class="sidebar"
-          :class="{ compact: isCompact }"
-        >
-          <!-- Favorites Pinned Section -->
+    <input
+      ref="fileInput"
+      type="file"
+      multiple
+      hidden
+      @change="importPicked"
+    >
+    <input
+      ref="folderInput"
+      type="file"
+      webkitdirectory
+      multiple
+      hidden
+      @change="importPicked"
+    >
+    <USplitter
+      class="workspace-area"
+      :items="splitPanels"
+      :orientation="isCompact ? 'vertical' : 'horizontal'"
+      :ui="{ panel: 'min-w-0 min-h-0' }"
+    >
+      <template #sidebar>
+        <aside class="sidebar">
           <div class="sidebar-section">
             <p class="section-title">
-              <UIcon
-                name="i-lucide-star"
-                class="section-icon"
-              />
               {{ t('apps.fileManager.favorites') }}
             </p>
             <div class="section-items">
               <button
-                v-for="favPath in favorites"
-                :key="favPath"
+                v-for="favorite in favorites"
+                :key="keyFor(favorite)"
                 class="sidebar-item"
-                :class="{ active: activeTab?.currentPath === favPath }"
-                @click="goTo(favPath)"
+                :class="{ active: current && sameFileRef(current, favorite) }"
+                :title="`${mountLabel(favorite.mountId)}:${favorite.path}`"
+                @click="selectTreeLocation(favorite)"
               >
                 <UIcon
                   name="i-lucide-folder-heart"
                   class="item-icon"
                 />
-                <span>{{ favPath.split('/').filter(Boolean).pop() || '/' }}</span>
+                <span>{{ basenameFsPath(favorite.path) || mountLabel(favorite.mountId) }}</span>
               </button>
-              <div
-                v-if="favorites.length === 0"
-                class="sidebar-empty"
+              <button
+                v-for="path in legacy"
+                :key="path"
+                class="sidebar-item"
+                :title="t('apps.fileManager.legacyFavorite')"
+                @click="assignFavorite(path)"
               >
-                {{ t('apps.fileManager.empty') }}
-              </div>
+                <UIcon
+                  name="i-lucide-link"
+                  class="item-icon"
+                />
+                <span>{{ path }}</span>
+              </button>
             </div>
           </div>
 
-          <!-- Mounts Directories Section -->
-          <div class="sidebar-section">
-            <p class="section-title">
-              <UIcon
-                name="i-lucide-hard-drive"
-                class="section-icon"
+          <div
+            v-for="kind in driveKinds"
+            :key="kind"
+            class="sidebar-section"
+          >
+            <div class="flex items-center justify-between">
+              <p class="section-title">
+                {{ t(`core.desktop.filesystem.${kind}`) }}
+              </p>
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-plus"
+                :aria-label="t(kind === 'internal' ? 'core.desktop.filesystem.create' : 'core.desktop.filesystem.addExternal')"
+                :disabled="kind === 'internal' ? !fileSystem.isOpfsSupported.value : !fileSystem.isExternalSupported.value"
+                @click="kind === 'internal' ? driveManager.create() : driveManager.addExternal()"
               />
-              {{ t('apps.fileManager.mounts') }}
+            </div>
+            <p
+              v-if="fileSystem.isRestored.value && (kind === 'external' ? !fileSystem.isExternalSupported.value : !fileSystem.isOpfsSupported.value)"
+              class="px-2 text-xs text-muted"
+            >
+              {{ t(kind === 'external' ? 'core.desktop.filesystem.externalUnsupported' : 'core.desktop.filesystem.opfsUnsupported') }}
             </p>
-            <div class="section-items">
-              <button
-                v-for="mount in fileSystem.mounts.value"
-                :key="mount.id"
-                class="sidebar-item"
-                :class="{ active: fileSystem.activeMountId.value === mount.id }"
-                @click="fileSystem.setActiveMount(mount.id)"
+            <div
+              v-for="mount in fileSystem.mounts.value.filter(item => item.kind === kind)"
+              :key="mount.id"
+              class="section-items"
+            >
+              <UContextMenu :items="driveManager.items(mount)">
+                <div class="flex min-w-0 items-center gap-0.5">
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    :disabled="!mount.available"
+                    :icon="expanded.has(keyFor({ mountId: mount.id, path: '/' })) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                    :aria-label="t('apps.fileManager.toggleTree', { name: mount.name })"
+                    :aria-expanded="expanded.has(keyFor({ mountId: mount.id, path: '/' }))"
+                    @click="toggleTree({ mountId: mount.id, path: '/' })"
+                  />
+                  <button
+                    class="sidebar-item min-w-0 flex-1"
+                    :class="{ active: current?.mountId === mount.id && current.path === '/' }"
+                    :title="mount.name"
+                    @click="selectTreeLocation({ mountId: mount.id, path: '/' })"
+                  >
+                    <UIcon
+                      name="i-lucide-hard-drive"
+                      class="item-icon shrink-0"
+                    />
+                    <span>{{ mount.name }}</span>
+                  </button>
+                  <UDropdownMenu :items="driveManager.items(mount)">
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="neutral"
+                      icon="i-lucide-ellipsis"
+                      :aria-label="t('core.desktop.filesystem.options')"
+                    />
+                  </UDropdownMenu>
+                </div>
+              </UContextMenu>
+              <p
+                v-if="expanded.has(keyFor({ mountId: mount.id, path: '/' })) && treeErrors.get(keyFor({ mountId: mount.id, path: '/' }))"
+                class="ps-4 text-xs text-error"
               >
-                <UIcon
-                  name="i-lucide-disk"
-                  class="item-icon"
-                />
-                <span>{{ mount.name }}</span>
-              </button>
-              <div
-                v-if="fileSystem.mounts.value.length === 0"
-                class="sidebar-empty"
+                {{ treeErrors.get(keyFor({ mountId: mount.id, path: '/' })) }}
+              </p>
+              <template
+                v-for="{ entry, depth } in treeRows(mount.id)"
+                :key="keyFor(entry)"
               >
-                {{ t('apps.fileManager.empty') }}
-              </div>
+                <div
+                  class="flex min-w-0 items-center gap-0.5"
+                  :style="{ paddingInlineStart: `${Math.min(depth, 8) * 0.75}rem` }"
+                >
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    :icon="expanded.has(keyFor(entry)) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                    :aria-label="t('apps.fileManager.toggleTree', { name: entry.name })"
+                    :aria-expanded="expanded.has(keyFor(entry))"
+                    @click="toggleTree(entry)"
+                  />
+                  <button
+                    class="sidebar-item min-w-0"
+                    :class="{ active: current && sameFileRef(current, entry) }"
+                    :title="entry.name"
+                    @click="selectTreeLocation(entry)"
+                  >
+                    <UIcon
+                      name="i-lucide-folder"
+                      class="item-icon shrink-0"
+                    />
+                    <span>{{ entry.name }}</span>
+                  </button>
+                </div>
+                <p
+                  v-if="expanded.has(keyFor(entry)) && treeErrors.get(keyFor(entry))"
+                  class="ps-5 text-xs text-error"
+                >
+                  {{ treeErrors.get(keyFor(entry)) }}
+                </p>
+              </template>
             </div>
           </div>
         </aside>
-      </Transition>
+      </template>
 
-      <!-- Main Directory View -->
-      <UContextMenu
-        :items="backgroundContextMenuItems"
-        class="content-wrapper"
-      >
-        <div class="main-content">
-          <!-- State alerts -->
-          <UAlert
-            v-if="!fileSystem.isSupported.value"
-            icon="i-lucide-info"
-            color="neutral"
-            variant="soft"
-            :description="t('apps.fileManager.unsupported')"
-            class="state-alert"
-          />
-
-          <UAlert
-            v-else-if="!fileSystem.activeMountId.value"
-            icon="i-lucide-folder-search"
-            color="neutral"
-            variant="soft"
-            :description="t('apps.fileManager.noMounts')"
-            class="state-alert"
-          />
-
-          <UAlert
-            v-if="localError"
-            icon="i-lucide-triangle-alert"
-            color="error"
-            variant="soft"
-            :description="localError"
-            class="state-alert"
-          />
-
-          <!-- Loading state -->
+      <template #listing>
+        <!-- Main Directory View -->
+        <UContextMenu
+          :items="backgroundContextMenuItems"
+          class="content-wrapper"
+        >
           <div
-            v-if="isLoading"
-            class="loading-overlay"
+            class="main-content"
+            @dragover.prevent
+            @drop.prevent="onDrop"
           >
-            <UIcon
-              name="i-lucide-refresh-cw"
-              class="spin-icon"
+            <!-- State alerts -->
+            <UAlert
+              v-if="fileSystem.isRestored.value && !activeMount?.available"
+              icon="i-lucide-info"
+              color="neutral"
+              variant="soft"
+              :description="fileSystem.internalError.value && current?.mountId === fileSystem.defaultMountId
+                ? t(`core.desktop.filesystem.errors.${fileSystem.internalError.value}`)
+                : t('core.desktop.filesystem.unavailable')"
+              class="state-alert"
             />
-            <span>{{ t('apps.fileManager.loading') }}</span>
-          </div>
 
-          <!-- Empty Directory -->
-          <div
-            v-else-if="displayedEntries.length === 0"
-            class="empty-state"
-          >
-            <UIcon
-              name="i-lucide-folder-open"
-              class="empty-icon"
+            <UAlert
+              v-if="localError"
+              icon="i-lucide-triangle-alert"
+              color="error"
+              variant="soft"
+              :description="localError"
+              class="state-alert"
             />
-            <p>{{ t('apps.fileManager.empty') }}</p>
-          </div>
 
-          <!-- Grid layout -->
-          <div
-            v-else-if="currentLayout === 'grid'"
-            class="grid-view"
-          >
-            <UContextMenu
-              v-for="entry in displayedEntries"
-              :key="entry.name"
-              :items="contextMenuItems(entry)"
+            <!-- Loading state -->
+            <div
+              v-if="isLoading || isSearching"
+              class="loading-overlay"
             >
-              <button
-                class="grid-item"
-                :class="{ selected: selectedItemPath === entry.path }"
-                @click="selectedItemPath = entry.path"
-                @dblclick="handleDoubleClick(entry)"
-              >
-                <div class="icon-container">
-                  <UIcon
-                    :name="getFileIcon(entry)"
-                    :class="['file-icon', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                  />
-                  <UIcon
-                    v-if="favorites.includes(entry.path)"
-                    name="i-lucide-star"
-                    class="fav-badge"
-                  />
-                </div>
-                <span
-                  class="file-name"
-                  :title="entry.name"
-                >{{ entry.name }}</span>
-              </button>
-            </UContextMenu>
-          </div>
+              <UIcon
+                name="i-lucide-refresh-cw"
+                class="spin-icon"
+              />
+              <span>{{ t('apps.fileManager.loading') }}</span>
+            </div>
 
-          <!-- List layout -->
-          <div
-            v-else-if="currentLayout === 'list'"
-            class="list-view"
-          >
-            <table class="file-table">
-              <thead>
-                <tr>
-                  <th>{{ t('apps.fileManager.headerName') }}</th>
-                  <th>{{ t('apps.fileManager.headerSize') }}</th>
-                  <th>{{ t('apps.fileManager.headerType') }}</th>
-                  <th>{{ t('apps.fileManager.headerModified') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="entry in displayedEntries"
-                  :key="entry.name"
-                  :class="{ selected: selectedItemPath === entry.path }"
-                  @click="selectedItemPath = entry.path"
+            <!-- Empty Directory -->
+            <div
+              v-else-if="activeMount?.available && displayedEntries.length === 0"
+              class="empty-state"
+            >
+              <UIcon
+                name="i-lucide-folder-open"
+                class="empty-icon"
+              />
+              <p>{{ t('apps.fileManager.empty') }}</p>
+            </div>
+
+            <!-- Grid layout -->
+            <div
+              v-else-if="activeMount?.available && currentLayout === 'grid'"
+              class="grid-view"
+            >
+              <UContextMenu
+                v-for="entry in displayedEntries"
+                :key="keyFor(entry)"
+                :items="contextMenuItems(entry)"
+              >
+                <button
+                  class="grid-item"
+                  :class="{ selected: activeTab?.selectedPaths.includes(entry.path) }"
+                  @click="selectEntry(entry, $event)"
                   @dblclick="handleDoubleClick(entry)"
                 >
-                  <td class="col-name">
-                    <UContextMenu :items="contextMenuItems(entry)">
-                      <div class="name-cell">
-                        <UIcon
-                          :name="getFileIcon(entry)"
-                          :class="['file-icon-mini', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                        />
-                        <span
-                          class="item-name"
-                          :title="entry.name"
-                        >{{ entry.name }}</span>
-                        <UIcon
-                          v-if="favorites.includes(entry.path)"
-                          name="i-lucide-star"
-                          class="fav-mini-badge"
-                        />
-                      </div>
-                    </UContextMenu>
-                  </td>
-                  <td>{{ entry.kind === 'directory' ? '-' : formatFileSize(entry.size ?? 0) }}</td>
-                  <td>{{ entry.kind === 'directory' ? t('apps.fileManager.propKindDir') : getFileTypeName(entry.path) }}</td>
-                  <td>{{ entry.lastModified ? new Date(entry.lastModified).toLocaleString() : '-' }}</td>
-                </tr>
-              </tbody>
-            </table>
+                  <div class="icon-container">
+                    <UIcon
+                      :name="getFileIcon(entry)"
+                      :class="['file-icon', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
+                    />
+                    <UIcon
+                      v-if="isFavorite(entry)"
+                      name="i-lucide-star"
+                      class="fav-badge"
+                    />
+                  </div>
+                  <span
+                    class="file-name"
+                    :title="entry.name"
+                  >{{ entry.name }}</span>
+                </button>
+              </UContextMenu>
+            </div>
+
+            <!-- List layout -->
+            <div
+              v-else-if="activeMount?.available && currentLayout === 'list'"
+              class="list-view"
+            >
+              <table class="file-table">
+                <thead>
+                  <tr>
+                    <th>{{ t('apps.fileManager.headerName') }}</th>
+                    <th>{{ t('apps.fileManager.headerSize') }}</th>
+                    <th>{{ t('apps.fileManager.headerType') }}</th>
+                    <th>{{ t('apps.fileManager.headerModified') }}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="entry in displayedEntries"
+                    :key="keyFor(entry)"
+                    :class="{ selected: activeTab?.selectedPaths.includes(entry.path) }"
+                    @click="selectEntry(entry, $event)"
+                    @dblclick="handleDoubleClick(entry)"
+                  >
+                    <td class="col-name">
+                      <UContextMenu :items="contextMenuItems(entry)">
+                        <div class="name-cell">
+                          <UIcon
+                            :name="getFileIcon(entry)"
+                            :class="['file-icon-mini', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
+                          />
+                          <span
+                            class="item-name"
+                            :title="entry.name"
+                          >{{ entry.name }}</span>
+                          <UIcon
+                            v-if="isFavorite(entry)"
+                            name="i-lucide-star"
+                            class="fav-mini-badge"
+                          />
+                        </div>
+                      </UContextMenu>
+                    </td>
+                    <td>{{ entry.kind === 'directory' ? '-' : formatFileSize(entry.size ?? 0) }}</td>
+                    <td>{{ entry.kind === 'directory' ? t('apps.fileManager.propKindDir') : getFileTypeName(entry.path) }}</td>
+                    <td>{{ entry.lastModified ? new Date(entry.lastModified).toLocaleString() : '-' }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      </UContextMenu>
-    </div>
+        </UContextMenu>
+      </template>
+    </USplitter>
 
     <!-- Status Bar -->
     <div
@@ -1130,9 +1439,11 @@ onMounted(async () => {
           variant="ghost"
           color="neutral"
           icon="i-lucide-panel-left"
+          :aria-label="t('apps.fileManager.sidebar')"
+          :aria-expanded="showSidebar"
           @click="showSidebar = !showSidebar"
         />
-        <span>{{ activeTab.currentPath }}</span>
+        <span>{{ activeTab.current.path }}</span>
       </div>
       <div class="status-right">
         <span>{{ displayedEntries.length }} {{ t('apps.fileManager.items') }}</span>
@@ -1144,10 +1455,74 @@ onMounted(async () => {
             name="i-lucide-clipboard"
             class="clipboard-icon"
           />
-          {{ clipboard.type === 'copy' ? 'Copied' : 'Cut' }} ({{ clipboard.paths.length }} item)
+          {{ t(`apps.fileManager.${clipboard.type}`) }} ({{ clipboard.sources.length }})
         </span>
       </div>
     </div>
+
+    <div
+      v-if="transferring"
+      class="flex items-center gap-2 border-t border-default px-3 py-1 text-sm"
+      role="status"
+    >
+      <UIcon
+        name="i-lucide-loader-circle"
+        class="animate-spin"
+      />
+      <span class="flex-1">{{ t('apps.fileManager.transferProgress', { size: formatFileSize(processedBytes) }) }}</span>
+      <UButton
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :label="t('apps.fileManager.cancel')"
+        @click="transferController?.abort(); finishConflict('cancel')"
+      />
+    </div>
+
+    <UModal
+      :open="!!conflict"
+      :title="t('apps.fileManager.conflictTitle')"
+      :description="conflict ? t('apps.fileManager.conflictDescription', { path: mountLabel(conflict.target.mountId) + ':' + conflict.target.path }) : ''"
+      @update:open="value => { if (!value) finishConflict('cancel') }"
+    >
+      <template #body>
+        <UFormField :label="t('apps.fileManager.saveAs')">
+          <UInput
+            v-model="conflictName"
+            class="w-full"
+          />
+        </UFormField>
+      </template>
+      <template #footer>
+        <div class="flex flex-wrap gap-2">
+          <UButton
+            v-if="conflict?.canOverwrite"
+            :label="t('apps.fileManager.overwrite')"
+            color="warning"
+            @click="finishConflict('overwrite')"
+          />
+          <UButton
+            :label="t('apps.fileManager.skip')"
+            color="neutral"
+            variant="soft"
+            @click="finishConflict('skip')"
+          />
+          <UButton
+            :label="t('apps.fileManager.saveAs')"
+            color="neutral"
+            variant="soft"
+            :disabled="!isValidFsEntryName(conflictName) || (conflict && conflictName === basenameFsPath(conflict.target.path))"
+            @click="finishConflict('rename')"
+          />
+          <UButton
+            :label="t('apps.fileManager.cancel')"
+            color="neutral"
+            variant="ghost"
+            @click="finishConflict('cancel')"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <!-- Properties Modal -->
     <UModal
@@ -1423,8 +1798,8 @@ onMounted(async () => {
 
 // Sidebar (macOS Finder / Windows 11 Explorer Sidebar)
 .sidebar {
-  width: 13rem;
-  border-right: 1px solid var(--ui-border);
+  width: 100%;
+  height: 100%;
   background: var(--ui-bg-elevated);
   padding: 0.75rem 0.5rem;
   overflow-y: auto;
@@ -1509,31 +1884,6 @@ onMounted(async () => {
     }
   }
 
-  &.compact {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: min(80%, 15rem);
-    z-index: 20;
-    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.3);
-    height: 100%;
-  }
-}
-
-.sidebar-backdrop {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  z-index: 10;
-}
-
-.sidebar-slide-enter-active,
-.sidebar-slide-leave-active {
-  transition: transform 0.2s ease, opacity 0.2s ease;
-}
-.sidebar-slide-enter-from,
-.sidebar-slide-leave-to {
-  transform: translateX(-100%);
-  opacity: 0;
 }
 
 // Content Wrapper & Main Content View

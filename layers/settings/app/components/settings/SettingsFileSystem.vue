@@ -1,274 +1,242 @@
 <script setup lang="ts">
-import type { FileSystemPermissionState } from '#layers/txunos-core/app/stores/filesystem'
-
-const { t } = useI18n()
 const fileSystem = useFileSystem()
+const manager = useDriveManagement()
+const message = useFileSystemMessages()
+const { t } = useI18n()
 
-const addingMount = ref(false)
-const refreshingMountId = ref<string | null>(null)
-const removingMountId = ref<string | null>(null)
+const groups = ['internal', 'external'] as const
+const usageColors = ['primary', 'info', 'success', 'warning', 'secondary'] as const
+const sizes = ref<Record<string, number>>({})
+const estimate = ref<StorageEstimate>()
+const scanError = ref('')
+const scanning = ref(false)
+const requesting = ref(false)
+let controller: AbortController | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
 
-const mountOptions = computed(() =>
-  fileSystem.mounts.value.map(mount => ({
-    label: mount.name,
-    value: mount.id
-  }))
-)
+const driveItems = computed(() => fileSystem.mounts.value
+  .filter(drive => drive.kind === 'internal' && sizes.value[drive.id] !== undefined)
+  .map((drive, index) => ({
+    label: drive.name,
+    value: sizes.value[drive.id] ?? 0,
+    color: usageColors[index % usageColors.length]
+  })))
+const internalTotal = computed(() => driveItems.value.reduce((total, item) => total + item.value, 0))
+const usageItems = computed(() => [{ label: t('apps.settings.originUsed'), value: estimate.value?.usage ?? 0 }])
 
-const selectedMountId = computed({
-  get: (): string => fileSystem.activeMountId.value ?? '',
-  set: (mountId: string) => {
-    void fileSystem.setActiveMount(mountId || null)
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const unit = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)))
+  return `${(bytes / 1024 ** unit).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][unit]}`
+}
+
+async function refreshUsage(): Promise<void> {
+  controller?.abort()
+  const current = new AbortController()
+  controller = current
+  scanning.value = true
+  scanError.value = ''
+  try {
+    const drives = fileSystem.mounts.value.filter(mount => mount.kind === 'internal' && mount.available)
+    const results = drives.map(async (drive) => {
+      try {
+        const size = await fileSystem.measureDrive(drive.id, current.signal)
+        return [drive.id, size] as const
+      } catch (error) {
+        if (!current.signal.aborted) scanError.value = message(error)
+        return undefined
+      }
+    })
+    const [entries, origin] = await Promise.all([Promise.all(results), fileSystem.estimateStorage()])
+    if (current.signal.aborted) return
+    sizes.value = Object.fromEntries(entries.filter(item => item !== undefined))
+    estimate.value = origin
+  } catch (error) {
+    if (!current.signal.aborted) scanError.value = message(error)
+  } finally {
+    if (!current.signal.aborted) scanning.value = false
   }
+}
+
+async function requestPersistence(): Promise<void> {
+  requesting.value = true
+  try {
+    await fileSystem.requestPersistence()
+  } finally {
+    requesting.value = false
+  }
+}
+
+const unsubscribe = fileSystem.subscribe(() => {
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    void refreshUsage()
+  }, 200)
 })
-
-function permissionLabel(permission: FileSystemPermissionState): string {
-  if (permission === 'granted') return t('apps.settings.filesystemPermissionGranted')
-  if (permission === 'prompt') return t('apps.settings.filesystemPermissionPrompt')
-  if (permission === 'denied') return t('apps.settings.filesystemPermissionDenied')
-  return t('apps.settings.filesystemPermissionUnknown')
-}
-
-function permissionColor(permission: FileSystemPermissionState): 'success' | 'warning' | 'error' | 'neutral' {
-  if (permission === 'granted') return 'success'
-  if (permission === 'prompt') return 'warning'
-  if (permission === 'denied') return 'error'
-  return 'neutral'
-}
-
-async function handleAddMount(): Promise<void> {
-  addingMount.value = true
-  try {
-    await fileSystem.addMount()
-  } catch {
-    // ストア側で lastError を更新するためここでは握りつぶす
-  } finally {
-    addingMount.value = false
-  }
-}
-
-async function handleRefreshPermission(mountId: string): Promise<void> {
-  refreshingMountId.value = mountId
-  try {
-    await fileSystem.refreshPermission(mountId)
-  } catch {
-    // ストア側で lastError を更新するためここでは握りつぶす
-  } finally {
-    refreshingMountId.value = null
-  }
-}
-
-async function handleRemoveMount(mountId: string): Promise<void> {
-  removingMountId.value = mountId
-  try {
-    await fileSystem.removeMount(mountId)
-  } catch {
-    // ストア側で lastError を更新するためここでは握りつぶす
-  } finally {
-    removingMountId.value = null
-  }
-}
-
+onScopeDispose(() => {
+  unsubscribe()
+  clearTimeout(timer)
+  controller?.abort()
+})
 onMounted(async () => {
   await fileSystem.restoreMounts()
+  await Promise.all([refreshUsage(), fileSystem.refreshPersistence()])
 })
 </script>
 
 <template>
-  <div class="section-content">
-    <h3 class="section-title">
-      {{ $t('apps.settings.filesystem') }}
-    </h3>
-
-    <p class="field-desc">
-      {{ $t('apps.settings.filesystemDescription') }}
-    </p>
-
-    <UAlert
-      v-if="!fileSystem.isSupported.value"
-      icon="i-lucide-info"
-      color="neutral"
-      variant="soft"
-      :description="$t('apps.settings.filesystemUnsupported')"
-      class="field"
-    />
-
-    <template v-else>
-      <div class="field field-inline">
-        <div>
-          <p class="field-label">
-            {{ $t('apps.settings.filesystemActiveMount') }}
-          </p>
-          <p class="field-desc">
-            {{ fileSystem.activeMount.value?.name ?? $t('apps.settings.filesystemNone') }}
-          </p>
-        </div>
+  <div class="space-y-5">
+    <section
+      v-for="kind in groups"
+      :key="kind"
+      class="space-y-2"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-semibold">
+          {{ t(`core.desktop.filesystem.${kind}`) }}
+        </h3>
         <UButton
+          v-if="kind === 'internal'"
+          icon="i-lucide-plus"
+          size="sm"
+          variant="soft"
+          :disabled="!fileSystem.isOpfsSupported.value"
+          :label="t('core.desktop.filesystem.create')"
+          @click="manager.create"
+        />
+        <UButton
+          v-else
           icon="i-lucide-folder-plus"
-          :label="$t('apps.settings.filesystemAddMount')"
-          :loading="addingMount || fileSystem.isRequesting.value"
-          variant="outline"
-          color="primary"
-          @click="handleAddMount"
+          size="sm"
+          variant="soft"
+          :disabled="!fileSystem.isExternalSupported.value"
+          :loading="fileSystem.isRequesting.value"
+          :label="t('core.desktop.filesystem.addExternal')"
+          @click="manager.addExternal"
         />
       </div>
-
-      <div
-        v-if="fileSystem.mounts.value.length === 0"
-        class="empty"
+      <p
+        v-if="fileSystem.isRestored.value && (kind === 'internal' ? !fileSystem.isOpfsSupported.value : !fileSystem.isExternalSupported.value)"
+        class="text-sm text-muted"
       >
-        {{ $t('apps.settings.filesystemNoMounts') }}
-      </div>
-
-      <template v-else>
-        <div class="field">
-          <p class="field-label">
-            {{ $t('apps.settings.filesystemActiveMount') }}
-          </p>
-          <USelect
-            v-model="selectedMountId"
-            :items="mountOptions"
-            value-key="value"
-            class="w-full max-w-sm"
-          />
-        </div>
-
-        <div class="mount-list">
+        {{ t(kind === 'internal' ? 'core.desktop.filesystem.opfsUnsupported' : 'core.desktop.filesystem.externalUnsupported') }}
+      </p>
+      <UAlert
+        v-if="kind === 'internal' ? fileSystem.internalError.value : fileSystem.externalError.value"
+        color="error"
+        :description="t(`core.desktop.filesystem.errors.${kind === 'internal' ? fileSystem.internalError.value : fileSystem.externalError.value}`)"
+      />
+      <div
+        v-for="drive in fileSystem.mounts.value.filter(mount => mount.kind === kind)"
+        :key="drive.id"
+        class="flex items-center gap-2 rounded-lg border border-default px-3 py-2"
+      >
+        <UIcon
+          :name="kind === 'internal' ? 'i-lucide-hard-drive' : 'i-lucide-folder'"
+          class="shrink-0 text-muted"
+        />
+        <div class="min-w-0 flex-1">
+          <div class="truncate">
+            {{ drive.name }}
+          </div>
           <div
-            v-for="mount in fileSystem.mounts.value"
-            :key="mount.id"
-            class="mount-item"
+            v-if="!drive.available"
+            class="text-xs text-muted"
           >
-            <div class="mount-meta">
-              <p class="mount-name">
-                {{ mount.name }}
-              </p>
-              <UBadge
-                size="xs"
-                :label="permissionLabel(mount.permission)"
-                :color="permissionColor(mount.permission)"
-                variant="soft"
-              />
-            </div>
-            <div class="mount-actions">
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-refresh-cw"
-                :label="$t('apps.settings.filesystemRefreshPermission')"
-                :loading="refreshingMountId === mount.id"
-                @click="handleRefreshPermission(mount.id)"
-              />
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="error"
-                icon="i-lucide-trash-2"
-                :label="$t('apps.settings.filesystemRemoveMount')"
-                :loading="removingMountId === mount.id"
-                @click="handleRemoveMount(mount.id)"
-              />
-            </div>
+            {{ t('core.desktop.filesystem.errors.UNAVAILABLE') }}
           </div>
         </div>
-      </template>
-    </template>
+        <UBadge
+          v-if="drive.id === fileSystem.defaultMountId"
+          variant="subtle"
+        >
+          {{ t('apps.settings.defaultDrive') }}
+        </UBadge>
+        <UDropdownMenu :items="manager.items(drive)">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-ellipsis"
+            :aria-label="t('core.desktop.filesystem.options')"
+          />
+        </UDropdownMenu>
+      </div>
+    </section>
 
-    <UAlert
-      v-if="fileSystem.lastError.value"
-      icon="i-lucide-triangle-alert"
-      color="error"
-      variant="soft"
-      :description="fileSystem.lastError.value"
-      class="field"
-    />
+    <section class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-semibold">
+          {{ t('apps.settings.storageUsage') }}
+        </h3>
+        <UButton
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-refresh-cw"
+          :loading="scanning"
+          :aria-label="t('apps.fileManager.refresh')"
+          @click="refreshUsage"
+        />
+      </div>
+      <p
+        v-if="scanError"
+        class="text-sm text-error"
+      >
+        {{ scanError }}
+      </p>
+      <div class="space-y-1">
+        <p class="text-sm">
+          {{ t('apps.settings.internalFileSizes') }}
+        </p>
+        <UProgressGroup
+          v-if="driveItems.length"
+          :items="driveItems"
+          :max="Math.max(internalTotal, 1)"
+        >
+          <template #item-trailing="{ item }">
+            {{ formatSize(item.value) }}
+          </template>
+        </UProgressGroup>
+      </div>
+      <div class="space-y-1">
+        <p class="text-sm">
+          {{ t('apps.settings.originEstimate') }}
+        </p>
+        <template v-if="estimate?.quota">
+          <UProgressGroup
+            :items="usageItems"
+            :max="estimate.quota"
+          />
+          <p class="text-sm text-muted">
+            {{ formatSize(estimate.usage ?? 0) }} / {{ formatSize(estimate.quota) }}
+          </p>
+        </template>
+        <p
+          v-else-if="!scanning"
+          class="text-sm text-muted"
+        >
+          {{ t('apps.settings.estimateUnavailable') }}
+        </p>
+      </div>
+    </section>
+
+    <section class="space-y-2">
+      <h3 class="font-semibold">
+        {{ t('apps.settings.storagePersistence') }}
+      </h3>
+      <p class="text-sm">
+        {{ t(`apps.settings.persistence.${fileSystem.persistence.value}`) }}
+      </p>
+      <p class="text-sm text-muted">
+        {{ t('apps.settings.persistenceHint') }}
+      </p>
+      <UButton
+        size="sm"
+        variant="soft"
+        :disabled="fileSystem.persistence.value === 'unsupported'"
+        :loading="requesting"
+        :label="t('apps.settings.requestPersistence')"
+        @click="requestPersistence"
+      />
+    </section>
   </div>
 </template>
-
-<style lang="scss" scoped>
-.section-content {
-  padding: 1.25rem;
-
-  .section-title {
-    font-size: 1rem;
-    font-weight: 600;
-    margin: 0 0 0.5rem;
-  }
-}
-
-.field {
-  margin-bottom: 1rem;
-}
-
-.field-inline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.field-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--ui-text-muted);
-  margin: 0 0 0.25rem;
-}
-
-.field-desc {
-  font-size: 0.8125rem;
-  color: var(--ui-text-muted);
-  margin: 0 0 1rem;
-}
-
-.empty {
-  border: 1px dashed var(--ui-border);
-  border-radius: 0.75rem;
-  padding: 0.875rem;
-  color: var(--ui-text-muted);
-  font-size: 0.8125rem;
-  margin-bottom: 1rem;
-}
-
-.mount-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.mount-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--ui-border);
-  border-radius: 0.625rem;
-  background: var(--ui-bg-elevated);
-}
-
-.mount-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.mount-name {
-  margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 16rem;
-}
-
-.mount-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-</style>

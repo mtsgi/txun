@@ -33,11 +33,18 @@ export default defineNuxtConfig({
     - Lists installable apps for `open ` command.
     - Lists active window states for `kill ` command.
     - Lists active mounts for `use ` command.
-    - Path-aware asynchronous autocompletion for files/directories (annotated with `📁` and `📄` icons) relative to the CWD or custom target paths.
+    - Asynchronous file and directory completion for relative and drive-qualified paths.
 
 ## Working Directory
 
-Manage mounts through `Settings > File System` in TxunOS to perform actual file system operations. Mounts can be switched dynamically using the selector dropdown in the UI or via the `mounts` and `use` commands.
+Each Terminal window starts on the built-in drive unless opened at an explicit location. Run `mounts` to list drive IDs, and `use` to switch the current drive in that window. To transfer files without switching drives, pass a drive-qualified path to `cp` or `mv`.
+
+```text
+cp "TxunOS:/Documents/report.txt" "Archive Drive:/report.txt"
+mv -f "Archive Drive:/report.txt" "TxunOS:/report.txt"
+```
+
+Use drive IDs if names are duplicated. By default, a destination name collision stops the operation. Use `-f` to replace matching files or merge matching folders.
 
 ## Peer Dependencies
 

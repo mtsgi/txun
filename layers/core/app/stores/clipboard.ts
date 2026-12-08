@@ -443,6 +443,23 @@ export const useClipboardStore = defineStore('clipboard', {
       }
     },
 
+    /** 移動が完了した項目だけをファイルのカット履歴から除く。 */
+    consumeCutFile(id: string, path: string): void {
+      const entry = this.history.find(item => item.id === id)
+      const metadata = entry?.metadata
+      if (!entry || entry.type !== 'files' || !metadata?.isCut || !metadata.paths?.includes(path)) return
+      const paths = metadata.paths.filter(item => item !== path)
+      if (!paths.length) {
+        this.removeEntry(id)
+        return
+      }
+      metadata.paths = paths
+      metadata.sizeBytes = paths.length
+      entry.content = JSON.stringify({ paths, mountId: metadata.mountId, isCut: true })
+      entry.textPreview = truncatePreview(`[Cut] ${paths.length} file${paths.length > 1 ? 's' : ''}: ${paths.map(item => item.split('/').pop()).join(', ')}`)
+      this.persistToStorage()
+    },
+
     /**
      * 履歴を一括クリアする
      * @param preservePinned - true の場合はピン留めエントリを残す（デフォルト: true）

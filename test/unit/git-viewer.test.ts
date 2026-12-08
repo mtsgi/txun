@@ -75,13 +75,14 @@ describe('Git Viewer - Diff Helper', () => {
 })
 
 describe('Git Viewer - Git Parser', () => {
-  // Mock FileSystemStore
   const createMockFs = (files: Record<string, string>) => ({
-    exists: async (path: string) => !!files[path],
-    readTextFile: async (path: string) => {
+    exists: async ({ path }: { path: string }) => files[path] !== undefined,
+    readTextFile: async ({ path }: { path: string }) => {
       if (files[path] !== undefined) return files[path]
       throw new Error(`File not found: ${path}`)
-    }
+    },
+    readFileBlob: async ({ path }: { path: string }) => new Blob([files[path] ?? '']),
+    listDirectory: async () => []
   })
 
   it('parses git log format correctly', async () => {
@@ -93,7 +94,7 @@ describe('Git Viewer - Git Parser', () => {
       '/.git/logs/HEAD': mockLog
     })
 
-    const logs = await parseGitLog(mockFs, '/')
+    const logs = await parseGitLog(mockFs, '/', 'external')
 
     // Should return in reverse chronological order (newest commit first)
     expect(logs).toHaveLength(2)
@@ -112,7 +113,7 @@ describe('Git Viewer - Git Parser', () => {
       '/.git/HEAD': 'ref: refs/heads/feature/awesome-ui\n'
     })
 
-    const branch = await getCurrentBranch(mockFs, '/')
+    const branch = await getCurrentBranch(mockFs, '/', 'external')
     expect(branch).toBe('feature/awesome-ui')
   })
 
@@ -128,7 +129,7 @@ describe('Git Viewer - Git Parser', () => {
       '/.git/config': mockConfig
     })
 
-    const remoteUrl = await parseGitConfig(mockFs, '/')
+    const remoteUrl = await parseGitConfig(mockFs, '/', 'external')
     expect(remoteUrl).toBe('https://github.com/mtsgi/txunos.git')
   })
 
@@ -138,7 +139,7 @@ describe('Git Viewer - Git Parser', () => {
       '/.git/refs/heads/main': 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2\n'
     })
 
-    const headSha = await getHeadCommitSha(mockFs, '/')
+    const headSha = await getHeadCommitSha(mockFs, '/', 'external')
     expect(headSha).toBe('a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2')
   })
 })

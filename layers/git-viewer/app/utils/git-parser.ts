@@ -1,10 +1,10 @@
-import type { FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
+import type { FileRef, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
 
 export interface GitFileSystem {
-  exists(path: string, mountId?: string): Promise<boolean>
-  readTextFile(path: string, mountId?: string): Promise<string>
-  readFileBlob(path: string, mountId?: string): Promise<Blob>
-  listDirectory(path?: string, mountId?: string): Promise<FileSystemEntry[]>
+  exists(target: FileRef): Promise<boolean>
+  readTextFile(target: FileRef): Promise<string>
+  readFileBlob(target: FileRef): Promise<Blob>
+  listDirectory(target: FileRef): Promise<FileSystemEntry[]>
 }
 
 export interface GitCommitLog {
@@ -28,11 +28,11 @@ export interface GitFileChange {
 export async function isGitRepository(
   fileSystem: GitFileSystem,
   repoPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<boolean> {
   const gitPath = repoPath === '/' ? '/.git' : `${repoPath}/.git`
   try {
-    return await fileSystem.exists(gitPath, mountId)
+    return await fileSystem.exists({ path: gitPath, mountId })
   } catch {
     return false
   }
@@ -44,16 +44,16 @@ export async function isGitRepository(
 export async function parseGitLog(
   fileSystem: GitFileSystem,
   repoPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<GitCommitLog[]> {
   const prefix = repoPath === '/' ? '' : repoPath
   const logPath = `${prefix}/.git/logs/HEAD`
 
   try {
-    const exists = await fileSystem.exists(logPath, mountId)
+    const exists = await fileSystem.exists({ path: logPath, mountId })
     if (!exists) return []
 
-    const content = await fileSystem.readTextFile(logPath, mountId)
+    const content = await fileSystem.readTextFile({ path: logPath, mountId })
     const lines = content.split('\n').filter((l: string) => l.trim().length > 0)
     const logs: GitCommitLog[] = []
 
@@ -89,16 +89,16 @@ export async function parseGitLog(
 export async function parseGitConfig(
   fileSystem: GitFileSystem,
   repoPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<string | null> {
   const prefix = repoPath === '/' ? '' : repoPath
   const configPath = `${prefix}/.git/config`
 
   try {
-    const exists = await fileSystem.exists(configPath, mountId)
+    const exists = await fileSystem.exists({ path: configPath, mountId })
     if (!exists) return null
 
-    const content = await fileSystem.readTextFile(configPath, mountId)
+    const content = await fileSystem.readTextFile({ path: configPath, mountId })
     const lines = content.split('\n')
     let insideRemote = false
 
@@ -127,16 +127,16 @@ export async function parseGitConfig(
 export async function getCurrentBranch(
   fileSystem: GitFileSystem,
   repoPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<string> {
   const prefix = repoPath === '/' ? '' : repoPath
   const headPath = `${prefix}/.git/HEAD`
 
   try {
-    const exists = await fileSystem.exists(headPath, mountId)
+    const exists = await fileSystem.exists({ path: headPath, mountId })
     if (!exists) return 'unknown'
 
-    const content = await fileSystem.readTextFile(headPath, mountId)
+    const content = await fileSystem.readTextFile({ path: headPath, mountId })
     const trimmed = content.trim()
 
     if (trimmed.startsWith('ref:')) {
@@ -156,22 +156,22 @@ export async function getCurrentBranch(
 export async function getHeadCommitSha(
   fileSystem: GitFileSystem,
   repoPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<string | null> {
   const prefix = repoPath === '/' ? '' : repoPath
   const headPath = `${prefix}/.git/HEAD`
 
   try {
-    const exists = await fileSystem.exists(headPath, mountId)
+    const exists = await fileSystem.exists({ path: headPath, mountId })
     if (!exists) return null
 
-    const content = await fileSystem.readTextFile(headPath, mountId)
+    const content = await fileSystem.readTextFile({ path: headPath, mountId })
     const trimmed = content.trim()
 
     if (trimmed.startsWith('ref:')) {
       const refPath = `${prefix}/.git/${trimmed.substring(4).trim()}`
-      if (await fileSystem.exists(refPath, mountId)) {
-        const refContent = await fileSystem.readTextFile(refPath, mountId)
+      if (await fileSystem.exists({ path: refPath, mountId })) {
+        const refContent = await fileSystem.readTextFile({ path: refPath, mountId })
         return refContent.trim()
       }
       return null
@@ -195,7 +195,7 @@ export async function readGitObject(
   fileSystem: GitFileSystem,
   repoPath: string,
   sha: string,
-  mountId?: string
+  mountId: string
 ): Promise<GitObject> {
   if (!sha || sha.length !== 40) {
     throw new Error(`Invalid SHA-1 hash: ${sha}`)
@@ -207,7 +207,7 @@ export async function readGitObject(
   const objPath = `${prefix}/.git/objects/${objDir}/${objFile}`
 
   try {
-    const blob = await fileSystem.readFileBlob(objPath, mountId)
+    const blob = await fileSystem.readFileBlob({ path: objPath, mountId })
 
     // DecompressionStream('deflate') を使用して zlib 圧縮データを解凍する
     const ds = new DecompressionStream('deflate')
@@ -249,7 +249,7 @@ export async function getTreeShaFromCommit(
   fileSystem: GitFileSystem,
   repoPath: string,
   commitSha: string,
-  mountId?: string
+  mountId: string
 ): Promise<string | null> {
   try {
     const obj = await readGitObject(fileSystem, repoPath, commitSha, mountId)
@@ -321,7 +321,7 @@ export async function getFilesFromTree(
   fileSystem: GitFileSystem,
   repoPath: string,
   treeSha: string,
-  mountId?: string,
+  mountId: string,
   currentPath = ''
 ): Promise<Map<string, string>> {
   const fileMap = new Map<string, string>()
@@ -353,7 +353,7 @@ export async function getFileContentFromCommit(
   repoPath: string,
   commitSha: string,
   filePath: string, // リポジトリ相対パス (例: "src/main.js")
-  mountId?: string
+  mountId: string
 ): Promise<string> {
   const treeSha = await getTreeShaFromCommit(fileSystem, repoPath, commitSha, mountId)
   if (!treeSha) {
@@ -403,7 +403,7 @@ async function listLocalFiles(
   fileSystem: GitFileSystem,
   currentPath: string,
   rootPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<{ path: string, size: number }[]> {
   const list: { path: string, size: number }[] = []
 
@@ -411,7 +411,7 @@ async function listLocalFiles(
   const normalizedRoot = rootPath === '/' ? '' : rootPath
 
   async function walk(dir: string) {
-    const entries = await fileSystem.listDirectory(dir, mountId)
+    const entries = await fileSystem.listDirectory({ path: dir, mountId })
     for (const entry of entries) {
       if (ignoreDirs.includes(entry.name)) continue
 
@@ -443,7 +443,7 @@ async function listLocalFiles(
 export async function getWorkingCopyChanges(
   fileSystem: GitFileSystem,
   repoPath: string,
-  mountId?: string
+  mountId: string
 ): Promise<GitFileChange[]> {
   try {
     const headSha = await getHeadCommitSha(fileSystem, repoPath, mountId)
@@ -480,7 +480,7 @@ export async function getWorkingCopyChanges(
         // もしくは一度ファイルの blob を読み込み、Git blob 互換のSHA-1を計算して比較する。
         // 簡易実装として、ファイルをテキストで読み込んで、HEADの内容と比較する。
         const prefix = repoPath === '/' ? '' : repoPath
-        const localText = await fileSystem.readTextFile(`${prefix}/${localFile.path}`, mountId)
+        const localText = await fileSystem.readTextFile({ path: `${prefix}/${localFile.path}`, mountId })
         const headText = await getFileContentFromCommit(fileSystem, repoPath, headSha, localFile.path, mountId)
 
         if (localText !== headText) {
@@ -511,7 +511,7 @@ export async function getCommitChanges(
   fileSystem: GitFileSystem,
   repoPath: string,
   commitSha: string,
-  mountId?: string
+  mountId: string
 ): Promise<GitFileChange[]> {
   try {
     const treeSha = await getTreeShaFromCommit(fileSystem, repoPath, commitSha, mountId)

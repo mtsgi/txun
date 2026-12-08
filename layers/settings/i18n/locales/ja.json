@@ -141,7 +141,23 @@
       "shortcutsConflict": "「{action}」と重複しています",
       "shortcutsCatDesktop": "デスクトップ・タスクビュー",
       "shortcutsCatSystem": "システム",
-      "shortcutsCatWindow": "ウィンドウ操作"
+      "shortcutsCatWindow": "ウィンドウ操作",
+      "defaultDrive": "標準",
+      "storageUsage": "ストレージ使用量",
+      "internalFileSizes": "内蔵ドライブのファイルサイズ",
+      "originEstimate": "サイト全体の推定使用量と容量",
+      "originUsed": "使用量",
+      "estimateUnavailable": "推定容量を取得できません。",
+      "storagePersistence": "ストレージの永続化",
+      "persistenceHint": "ブラウザの設定などでサイトデータを削除すると、永続化済みでもファイルが消去されます。",
+      "requestPersistence": "永続化を再要求",
+      "persistence": {
+        "unknown": "確認中",
+        "unsupported": "このブラウザは永続化に対応していません。",
+        "persisted": "永続化済み",
+        "best-effort": "未許可",
+        "error": "永続化の状態を確認できませんでした。"
+      }
     }
   }
 }

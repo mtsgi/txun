@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { locale } = useI18n()
+const { locale, loadLocaleMessages } = useI18n()
 const store = useDesktopStore()
 const colorMode = useColorMode()
 const appConfig = useAppConfig()
@@ -25,11 +25,15 @@ function applyPrimaryColor(color: string) {
 }
 
 // Sync store → runtime on initial load
-onMounted(() => {
+onMounted(async () => {
+  const initialLocale = store.locale
   colorMode.preference = store.theme
-  locale.value = store.locale
   applyFont(store.font)
   applyPrimaryColor(store.primaryColor)
+  if (locale.value !== initialLocale) {
+    await loadLocaleMessages(initialLocale)
+    if (store.locale === initialLocale) locale.value = initialLocale
+  }
 })
 
 watch(() => store.font, applyFont)

@@ -4,7 +4,7 @@
  * @returns 先頭 `/` を持つ正規化済み絶対パス
  */
 export function normalizeFsPath(path: string): string {
-  const raw = path.trim().replace(/\\/g, '/')
+  const raw = (path.trim() ? path : '').replace(/\\/g, '/')
   if (!raw) return '/'
 
   const initial = raw.startsWith('/') ? raw : `/${raw}`
@@ -72,10 +72,9 @@ export function joinFsPath(base: string, ...segments: string[]): string {
  * @returns 解決済み絶対パス
  */
 export function resolveFsPath(cwd: string, target: string): string {
-  const trimmed = target.trim()
-  if (!trimmed) return normalizeFsPath(cwd)
-  if (trimmed.startsWith('/')) return normalizeFsPath(trimmed)
-  return joinFsPath(cwd, trimmed)
+  if (!target.trim()) return normalizeFsPath(cwd)
+  if (target.startsWith('/')) return normalizeFsPath(target)
+  return joinFsPath(cwd, target)
 }
 
 /**
@@ -97,7 +96,7 @@ export function toRelativeFsPath(path: string): string {
 export function isValidFsEntryName(name: string): boolean {
   if (!name) return false
   const trimmed = name.trim()
-  if (!trimmed || trimmed === '.' || trimmed === '..' || trimmed.includes('/') || trimmed.includes('\\')) {
+  if (!trimmed || trimmed === '.' || trimmed === '..' || trimmed.includes('/') || trimmed.includes('\\') || name.includes('\0')) {
     return false
   }
   return true

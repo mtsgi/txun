@@ -86,10 +86,39 @@
         "open": "設定を開く"
       },
       "filesystem": {
-        "mountAdded": "作業ディレクトリを追加しました",
-        "mountRemoved": "作業ディレクトリを削除しました",
-        "mountRequired": "作業ディレクトリが必要です",
-        "unsupported": "このブラウザでは File System Access API は利用できません"
+        "internal": "内蔵ドライブ",
+        "external": "外部マウント",
+        "create": "内蔵ドライブを作成",
+        "addExternal": "外部ディレクトリをマウント",
+        "rename": "ドライブ名を変更",
+        "delete": "ドライブを削除",
+        "unmount": "マウントを解除",
+        "reconnect": "アクセスを再要求",
+        "options": "ドライブの操作",
+        "unavailable": "このドライブは利用できません。別のドライブを選ぶか、アクセスを復元してください。",
+        "externalUnsupported": "このブラウザは外部ディレクトリのマウントに対応していません。",
+        "opfsUnsupported": "このブラウザでは内蔵ドライブを利用できません。",
+        "deleteConfirm": "「{name}」とその中のすべてのファイルを完全に削除しますか？",
+        "unmountConfirm": "「{name}」のマウントを解除しますか？ファイルはデバイスに残ります。",
+        "replaceConfirm": "既存のファイル「{name}」を上書きしますか？",
+        "errors": {
+          "UNSUPPORTED": "このブラウザはこのファイル操作に対応していません。",
+          "AMBIGUOUS_MOUNT": "同名のドライブが複数あります。ドライブ ID を指定してください。",
+          "NO_MOUNT": "ドライブを利用できません。",
+          "UNAVAILABLE": "ドライブを利用できません。",
+          "INVALID_PATH": "ファイル、フォルダ、ドライブの名前が無効か、操作対象が重複しています。",
+          "NOT_FOUND": "ファイルまたはフォルダが見つかりません。",
+          "NOT_DIRECTORY": "指定されたパスはフォルダではありません。",
+          "NOT_FILE": "指定されたパスはファイルではありません。",
+          "PERMISSION_DENIED": "アクセスが拒否されました。ドライブへのアクセスを再要求してください。",
+          "ALREADY_EXISTS": "同じ名前の項目がすでに存在します。",
+          "TYPE_CONFLICT": "ファイルとフォルダは互いに上書きできません。",
+          "QUOTA_EXCEEDED": "ストレージの空き容量が不足しています。",
+          "INITIALIZATION_FAILED": "ファイルシステムを初期化できませんでした。",
+          "WRITE_FAILED": "書き込みを完了できませんでした。宛先を確認してから再試行してください。",
+          "CANCELLED": "操作をキャンセルしました。",
+          "UNKNOWN": "ファイル操作に失敗しました。"
+        }
       },
       "shortcuts": {
         "toggleOverview": "タスクビュー（Overview）の開閉",

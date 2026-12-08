@@ -49,7 +49,7 @@ async function openPath(path: string, selectedMountId?: string): Promise<void> {
     return
   }
 
-  const mountId = selectedMountId || fileSystem.activeMountId.value
+  const mountId = selectedMountId ?? fileSystem.defaultMountId
   if (!mountId) return
 
   localError.value = null
@@ -57,7 +57,7 @@ async function openPath(path: string, selectedMountId?: string): Promise<void> {
   const loadId = ++activeLoadId
 
   try {
-    const blob = await fileSystem.readFileBlob(path, mountId)
+    const blob = await fileSystem.readFileBlob({ path, mountId })
     if (loadId !== activeLoadId) return
 
     if (currentObjectUrl) {
@@ -146,9 +146,11 @@ const imageTransform = computed(
 /** ズームパーセント表示 */
 const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
-watch(() => win.value?.args?.path, async (newPath) => {
+watch(() => win.value?.args, async (args) => {
+  const newPath = args?.path
+  const mountId = typeof args?.mountId === 'string' ? args.mountId : undefined
   if (typeof newPath === 'string') {
-    await openPath(newPath)
+    await openPath(newPath, mountId)
   }
 })
 
@@ -166,7 +168,7 @@ onMounted(async () => {
   await fileSystem.restoreMounts()
 
   if (typeof win.value?.args?.path === 'string') {
-    await openPath(win.value.args.path)
+    await openPath(win.value.args.path, typeof win.value.args.mountId === 'string' ? win.value.args.mountId : undefined)
   } else if (typeof win.value?.args?.blobUrl === 'string') {
     imageUrl.value = win.value.args.blobUrl
     zoom.value = 1

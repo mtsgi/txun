@@ -61,7 +61,7 @@ function createNewDocument(): void {
 }
 
 async function openPath(path: string, selectedMountId?: string): Promise<void> {
-  const mountId = selectedMountId || fileSystem.activeMountId.value
+  const mountId = selectedMountId ?? fileSystem.defaultMountId
   if (!mountId) return
 
   // Check if file is already open
@@ -73,7 +73,7 @@ async function openPath(path: string, selectedMountId?: string): Promise<void> {
 
   localError.value = null
   try {
-    const text = await fileSystem.readTextFile(path, mountId)
+    const text = await fileSystem.readTextFile({ path, mountId })
     const name = formatEntryName(path)
 
     // Overwrite active tab if it's an unmodified "untitled.md"
@@ -121,10 +121,11 @@ async function triggerOpenFile(): Promise<void> {
 }
 
 async function saveFile(): Promise<void> {
-  if (!activeTab.value) return
+  if (!activeTab.value || isSaving.value) return
   const tab = activeTab.value
   let targetPath = tab.path
-  let mountId = tab.mountId || fileSystem.activeMountId.value
+  let mountId = tab.mountId
+  let overwrite = !!tab.path
 
   if (!targetPath) {
     const fileDialog = useFileDialog()
@@ -137,6 +138,7 @@ async function saveFile(): Promise<void> {
     if (!res || Array.isArray(res)) return
     targetPath = res.path
     mountId = res.mountId
+    overwrite = res.overwrite === true
   }
 
   if (!mountId) return
@@ -144,11 +146,12 @@ async function saveFile(): Promise<void> {
   isSaving.value = true
   localError.value = null
   try {
-    await fileSystem.writeTextFile(targetPath, tab.content, mountId)
+    const content = tab.content
+    await fileSystem.writeTextFile({ mountId, path: targetPath }, content, { overwrite })
     tab.path = targetPath
     tab.mountId = mountId
     tab.filename = formatEntryName(targetPath)
-    tab.isDirty = false
+    tab.isDirty = tab.content !== content
     notify(t('apps.textEditor.saved', { name: tab.filename }), { type: 'success' })
   } catch (error) {
     localError.value = toErrorMessage(error)
@@ -158,7 +161,7 @@ async function saveFile(): Promise<void> {
 }
 
 async function saveFileAs(): Promise<void> {
-  if (!activeTab.value) return
+  if (!activeTab.value || isSaving.value) return
   const tab = activeTab.value
   const fileDialog = useFileDialog()
   const res = await fileDialog.open({
@@ -172,11 +175,12 @@ async function saveFileAs(): Promise<void> {
   isSaving.value = true
   localError.value = null
   try {
-    await fileSystem.writeTextFile(res.path, tab.content, res.mountId)
+    const content = tab.content
+    await fileSystem.writeTextFile(res, content, { overwrite: res.overwrite === true })
     tab.path = res.path
     tab.mountId = res.mountId
     tab.filename = formatEntryName(res.path)
-    tab.isDirty = false
+    tab.isDirty = tab.content !== content
     notify(t('apps.textEditor.saved', { name: tab.filename }), { type: 'success' })
   } catch (error) {
     localError.value = toErrorMessage(error)
@@ -216,9 +220,11 @@ function onContentInput(value: string): void {
   }
 }
 
-watch(() => win.value?.args?.path, async (newPath) => {
+watch(() => win.value?.args, async (args) => {
+  const newPath = args?.path
+  const mountId = typeof args?.mountId === 'string' ? args.mountId : undefined
   if (typeof newPath === 'string') {
-    await openPath(newPath)
+    await openPath(newPath, mountId)
   }
 })
 
@@ -236,7 +242,7 @@ onMounted(async () => {
   await fileSystem.restoreMounts()
 
   if (typeof win.value?.args?.path === 'string') {
-    await openPath(win.value.args.path)
+    await openPath(win.value.args.path, typeof win.value.args.mountId === 'string' ? win.value.args.mountId : undefined)
   } else if (typeof win.value?.args?.content === 'string') {
     const filename = typeof win.value?.args?.filename === 'string' ? win.value.args.filename : 'untitled.txt'
     const newTab: Tab = {

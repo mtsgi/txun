@@ -54,7 +54,7 @@ async function selectFromVfs(): Promise<void> {
   if (res && !Array.isArray(res)) {
     isVfsLoading.value = true
     try {
-      const blob = await fileSystem.readFileBlob(res.path, res.mountId)
+      const blob = await fileSystem.readFileBlob(res)
       const reader = new FileReader()
       reader.onload = () => {
         if (typeof reader.result === 'string') {
