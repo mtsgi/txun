@@ -461,16 +461,18 @@ export const useClipboardStore = defineStore('clipboard', {
     },
 
     /**
-     * 履歴を一括クリアする
-     * @param preservePinned - true の場合はピン留めエントリを残す（デフォルト: true）
+     * 履歴を一括クリアする。対象の指定時は確認開始時のエントリだけを除去する。
+     * @param preservePinned - ピン留めを保持するか
+     * @param targets - 確認開始時のエントリ。再コピーで差し替えられたエントリを保護する。
      */
-    clearHistory(preservePinned = true): void {
-      if (preservePinned) {
-        this.history = this.history.filter(item => item.pinned)
-      } else {
-        this.history = []
+    clearHistory(preservePinned = true, targets?: ReadonlySet<ClipboardEntry>): void {
+      const remaining = this.history.filter(item =>
+        (preservePinned && item.pinned) || (targets !== undefined && !targets.has(item)))
+      if (remaining.length === this.history.length) return
+      this.history = remaining
+      if (!this.history.some(item => item.id === this.lastCopiedEntryId)) {
+        this.lastCopiedEntryId = this.history[0]?.id ?? null
       }
-      this.lastCopiedEntryId = this.history[0]?.id ?? null
       this.persistToStorage()
     },
 

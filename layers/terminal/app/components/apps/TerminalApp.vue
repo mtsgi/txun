@@ -74,7 +74,7 @@ function displayPath(target: FileRef): string {
 async function transfer(kind: 'cp' | 'mv', args: string[]): Promise<string> {
   const { paths, overwrite } = transferTerminalArgs(args)
   const [from, to] = paths
-  if (paths.length !== 2 || !from || !to) return t(`apps.terminal.usage.${kind}`)
+  if (paths.length !== 2 || from === undefined || to === undefined) return t(`apps.terminal.usage.${kind}`)
   const source = resolveTargetPath(from)
   const target = resolveTargetPath(to)
   const run = kind === 'cp' ? fileSystem.copy : fileSystem.move
@@ -160,23 +160,23 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     selectedMountId.value = target.mountId
     return ''
   },
-  cat: async args => args[0]
+  cat: async args => args[0] !== undefined
     ? await fileSystem.readTextFile(resolveTargetPath(args[0]))
     : t('apps.terminal.usage.cat'),
   mkdir: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.mkdir')
+    if (args[0] === undefined) return t('apps.terminal.usage.mkdir')
     const target = resolveTargetPath(args[0])
     await fileSystem.mkdir(target)
     return t('apps.terminal.result.mkdir', { path: displayPath(target) })
   },
   touch: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.touch')
+    if (args[0] === undefined) return t('apps.terminal.usage.touch')
     const target = resolveTargetPath(args[0])
     await fileSystem.touch(target)
     return t('apps.terminal.result.touch', { path: displayPath(target) })
   },
   rm: async (args) => {
-    if (!args[0]) return t('apps.terminal.usage.rm')
+    if (args[0] === undefined) return t('apps.terminal.usage.rm')
     const target = resolveTargetPath(args[0])
     await fileSystem.deleteEntry(target, true)
     return t('apps.terminal.result.rm', { path: displayPath(target) })
@@ -215,7 +215,7 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
       return t('apps.terminal.error.appNotFound', { id: appId })
     }
     const filePath = args[1]
-    const windowOptions = filePath ? { args: { ...resolveTargetPath(filePath) } } : undefined
+    const windowOptions = filePath === undefined ? undefined : { args: { ...resolveTargetPath(filePath) } }
     const winId = desktopStore.openWindow(app, windowOptions)
     return winId ? t('apps.terminal.result.open', { name: app.name }) : t('apps.terminal.error.openFailed')
   },

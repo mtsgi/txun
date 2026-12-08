@@ -3,10 +3,12 @@ import { useClipboardStore } from '../../stores/clipboard'
 import type { ClipboardEntry } from '../../stores/clipboard'
 import { useClipboard } from '../../composables/useClipboard'
 import { useDesktopStore } from '../../stores/desktop'
+import { useWindowDialogStore } from '../../stores/window-dialog'
 
 const store = useClipboardStore()
 const desktopStore = useDesktopStore()
-const { pasteEntry, togglePin, removeEntry, clearHistory, closeQuickHistory } = useClipboard()
+const dialogs = useWindowDialogStore()
+const { pasteEntry, togglePin, removeEntry, confirmClearHistory, closeQuickHistory } = useClipboard()
 const { t } = useI18n()
 
 const selectedIndex = ref(0)
@@ -50,10 +52,9 @@ function handleItemClick(entry: ClipboardEntry) {
   })
 }
 
-function handleClearAll() {
-  if (confirm(t('core.desktop.clipboard.clearConfirm'))) {
-    clearHistory(true)
-  }
+async function handleClearAll(): Promise<void> {
+  const title = t('core.desktop.clipboard.clearAll')
+  await confirmClearHistory({ title, description: t('core.desktop.clipboard.clearConfirm'), confirmLabel: title })
 }
 
 function openFullClipboardApp() {
@@ -65,7 +66,7 @@ function openFullClipboardApp() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (!store.isQuickHistoryOpen) return
+  if (!store.isQuickHistoryOpen || dialogs.active) return
 
   if (e.key === 'Escape') {
     e.preventDefault()
@@ -199,6 +200,7 @@ onUnmounted(() => {
                       color="neutral"
                       icon="i-lucide-trash-2"
                       :disabled="entries.length === 0"
+                      :aria-label="$t('core.desktop.clipboard.clearAll')"
                       @click="handleClearAll"
                     />
                   </UTooltip>

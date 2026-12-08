@@ -1,6 +1,8 @@
 import { computed } from 'vue'
 import { useClipboardStore } from '../stores/clipboard'
 import type { ClipboardEntry } from '../stores/clipboard'
+import { useWindowDialog } from './useWindowDialog'
+import type { WindowConfirmOptions } from './useWindowDialog'
 
 /**
  * 現在アクティブな入力要素へテキストを挿入するユーティリティ関数
@@ -58,6 +60,15 @@ export function insertTextToActiveElement(text: string, targetEl?: HTMLElement |
 
 export function useClipboard() {
   const store = useClipboardStore()
+  const dialogs = useWindowDialog()
+
+  /** 確認を開始した時点の未ピン留め項目をまとめて削除する。 */
+  async function confirmClearHistory(options: WindowConfirmOptions): Promise<boolean> {
+    const targets = new Set(store.history.filter(item => !item.pinned))
+    if (!targets.size || !await dialogs.confirm({ ...options, destructive: true })) return false
+    store.clearHistory(true, targets)
+    return true
+  }
 
   /**
    * エントリを現在のアクティブ要素（または直前の入力要素、指定要素）に貼り付ける
@@ -163,6 +174,7 @@ export function useClipboard() {
     togglePin: store.togglePin.bind(store),
     removeEntry: store.removeEntry.bind(store),
     clearHistory: store.clearHistory.bind(store),
+    confirmClearHistory,
     openQuickHistory: store.openQuickHistory.bind(store),
     closeQuickHistory: store.closeQuickHistory.bind(store),
     toggleQuickHistory: store.toggleQuickHistory.bind(store),

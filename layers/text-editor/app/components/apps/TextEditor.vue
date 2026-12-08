@@ -6,6 +6,7 @@ const props = defineProps<{ windowId: string }>()
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
+const dialogs = useWindowDialog(props.windowId)
 const store = useDesktopStore()
 const win = computed(() => store.getWindowById(props.windowId))
 
@@ -189,27 +190,21 @@ async function saveFileAs(): Promise<void> {
   }
 }
 
-function closeTab(tabId: string): void {
-  const index = tabs.value.findIndex(t => t.id === tabId)
-  if (index === -1) return
-
-  const tab = tabs.value[index]
+async function closeTab(tabId: string): Promise<void> {
+  const tab = tabs.value.find(item => item.id === tabId)
   if (!tab) return
-  if (tab.isDirty) {
-    const ok = window.confirm(t('apps.textEditor.discardConfirm'))
-    if (!ok) return
-  }
+  if (tab.isDirty && !await dialogs.confirm({
+    title: t('apps.textEditor.discardChanges'),
+    description: t('apps.textEditor.discardConfirm', { name: tab.filename }),
+    confirmLabel: t('apps.textEditor.discardChanges'),
+    destructive: true
+  })) return
 
+  const index = tabs.value.findIndex(item => item.id === tabId)
+  if (index === -1) return
   tabs.value.splice(index, 1)
-
   if (activeTabId.value === tabId) {
-    if (tabs.value.length > 0) {
-      const nextActiveIndex = Math.min(index, tabs.value.length - 1)
-      const nextActiveTab = tabs.value[nextActiveIndex]
-      activeTabId.value = nextActiveTab ? nextActiveTab.id : null
-    } else {
-      activeTabId.value = null
-    }
+    activeTabId.value = tabs.value[Math.min(index, tabs.value.length - 1)]?.id ?? null
   }
 }
 
@@ -281,6 +276,7 @@ onMounted(async () => {
         color="neutral"
         icon="i-lucide-file-plus"
         :label="isCompact ? undefined : $t('apps.textEditor.new')"
+        :aria-label="$t('apps.textEditor.new')"
         @click="createNewDocument"
       />
       <UButton
@@ -338,6 +334,7 @@ onMounted(async () => {
             </span>
             <button
               class="tab-close-btn"
+              :aria-label="$t('apps.fileManager.closeTab')"
               @click.stop="closeTab(tab.id)"
             >
               <UIcon

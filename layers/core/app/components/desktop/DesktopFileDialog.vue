@@ -5,6 +5,7 @@ import { isValidFsEntryName } from '../../utils/filesystem-path'
 
 const store = useFileDialogStore()
 const fileSystem = useFileSystem()
+const dialogs = useWindowDialog()
 const { t } = useI18n()
 
 const {
@@ -16,13 +17,14 @@ const {
   cwd,
   selectedPaths,
   fileNameInput,
-  confirm,
+  confirm: finishFileDialog,
   cancel
 } = useFileDialog()
 
 const currentLayout = ref<'grid' | 'list'>('grid')
 const entries = ref<FileSystemEntry[]>([])
 const isLoading = ref(false)
+const isCheckingSave = ref(false)
 const localError = ref<string | null>(null)
 const { favorites, load: loadFavorites } = useFileFavorites()
 const message = useFileSystemMessages()
@@ -171,25 +173,37 @@ function handleDoubleClick(entry: FileSystemEntry) {
 }
 
 async function handleConfirm(): Promise<void> {
-  if (!mount.value?.available || isLoading.value) return
+  if (!mount.value?.available || isLoading.value || isCheckingSave.value) return
   const mountId = store.mountId
-  if (mode.value === 'save-file') {
-    const folder = cwd.value
-    const name = fileNameInput.value.trim()
-    if (!isValidFsEntryName(name)) return
-    try {
-      const path = fileSystem.resolvePath(folder, name)
-      const exists = await fileSystem.exists({ mountId, path })
-      if (!isOpen.value || store.mountId !== mountId || cwd.value !== folder || fileNameInput.value.trim() !== name) return
-      if (exists && !window.confirm(t('core.desktop.filesystem.replaceConfirm', { name }))) return
-      confirm(mountId, exists)
-      return
-    } catch (error) {
-      localError.value = message(error)
-      return
-    }
+  if (mode.value !== 'save-file') {
+    finishFileDialog(mountId)
+    return
   }
-  confirm(mountId)
+
+  const request = store.resolve
+  const folder = cwd.value
+  const name = fileNameInput.value.trim()
+  if (!request || !isValidFsEntryName(name)) return
+  const isCurrent = () => store.resolve === request && mode.value === 'save-file' && mount.value?.available
+    && store.mountId === mountId && cwd.value === folder && fileNameInput.value.trim() === name
+
+  isCheckingSave.value = true
+  try {
+    const path = fileSystem.resolvePath(folder, name)
+    const exists = await fileSystem.exists({ mountId, path })
+    if (!isCurrent()) return
+    if (exists && !await dialogs.confirm({
+      title: t('core.desktop.filesystem.replace'),
+      description: t('core.desktop.filesystem.replaceConfirm', { name }),
+      confirmLabel: t('core.desktop.filesystem.replace'),
+      destructive: true
+    })) return
+    if (isCurrent()) finishFileDialog(mountId, exists)
+  } catch (error) {
+    if (isCurrent()) localError.value = message(error)
+  } finally {
+    isCheckingSave.value = false
+  }
 }
 
 function handleCancel() {
@@ -513,7 +527,7 @@ function formatFileSize(bytes: number): string {
               size="sm"
               variant="solid"
               color="primary"
-              :disabled="!mount?.available || isLoading || (mode === 'save-file' && !isValidFsEntryName(fileNameInput)) || (mode === 'open-file' && selectedPaths.length === 0)"
+              :disabled="!mount?.available || isLoading || isCheckingSave || (mode === 'save-file' && !isValidFsEntryName(fileNameInput)) || (mode === 'open-file' && selectedPaths.length === 0)"
               @click="handleConfirm"
             >
               {{ mode === 'save-file' ? t('apps.fileManager.ok') : t('apps.fileManager.open') }}

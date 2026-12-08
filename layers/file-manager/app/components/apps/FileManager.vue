@@ -652,7 +652,7 @@ async function exportSelection(entry?: FileSystemEntry): Promise<void> {
     if (items.length === 1 && first.kind === 'file') {
       const file = await fileSystem.readFileBlob(first)
       signal.throwIfAborted()
-      downloadFile(file, first.name)
+      void downloadFile(file, first.name)
     } else {
       await exportZip(fileSystem, items, { signal, onProgress })
     }

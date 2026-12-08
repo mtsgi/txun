@@ -50,6 +50,7 @@ export function findTerminalDrive(drives: FileSystemMount[], query: string): Fil
 
 /** 現在地または明示されたドライブを基準にコマンド引数を解決する。 */
 export function terminalFileRef(raw: string, current: FileRef, drives: FileSystemMount[]): FileRef {
+  if (!raw.trim()) throw new DesktopFileSystemError('INVALID_PATH', 'A non-blank path is required', raw)
   const split = raw.indexOf(':/')
   if (split > 0 && !raw.slice(0, split).includes('/')) {
     return { mountId: findTerminalDrive(drives, raw.slice(0, split)).id, path: resolveFsPath('/', raw.slice(split + 1)) }

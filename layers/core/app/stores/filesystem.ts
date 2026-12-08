@@ -14,6 +14,7 @@ import {
   saveInternalDrive
 } from '../utils/filesystem-storage'
 import type { InternalDriveRecord } from '../utils/filesystem-storage'
+import { recoverZipExports } from '../utils/filesystem-export-cache'
 import { findEntry, validateTransfer, writeEntry } from '../utils/filesystem-transfer'
 import { DesktopFileSystemError, mapFileSystemError } from '../utils/filesystem-types'
 import type {
@@ -155,7 +156,9 @@ export const useFileSystemStore = defineStore('filesystem', () => {
 
   async function restoreInternal(): Promise<void> {
     if (!isOpfsSupported.value) return
-    const root = await (await openOpfsNamespace()).getDirectoryHandle('drives', { create: true })
+    const namespace = await openOpfsNamespace()
+    void recoverZipExports(namespace).catch(() => {})
+    const root = await namespace.getDirectoryHandle('drives', { create: true })
     drivesRoot = root
     const records = await loadInternalDrives()
     if (!records.some(record => record.id === DEFAULT_MOUNT_ID)) {

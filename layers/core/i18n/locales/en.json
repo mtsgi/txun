@@ -112,6 +112,7 @@
         "opfsUnsupported": "Internal drives are unavailable in this browser.",
         "deleteConfirm": "Delete “{name}” and all its files permanently?",
         "unmountConfirm": "Unmount “{name}”? Its files will stay on your device.",
+        "replace": "Replace",
         "replaceConfirm": "Replace the existing file “{name}”?",
         "errors": {
           "UNSUPPORTED": "This browser does not support this file system operation.",

@@ -27,6 +27,43 @@ describe('Drive-aware Terminal', () => {
     expect(tokenizeTerminal('ls "Other D', true).at(-1)?.value).toBe('Other D')
   })
 
+  it('rejects blank path operands without calling a filesystem mutation', async () => {
+    const fs = useFileSystemStore()
+    vi.spyOn(fs, 'restoreMounts').mockResolvedValue()
+    vi.spyOn(fs, 'listDirectory').mockResolvedValue([])
+    const remove = vi.spyOn(fs, 'deleteEntry').mockResolvedValue()
+    const copy = vi.spyOn(fs, 'copy').mockResolvedValue()
+    const move = vi.spyOn(fs, 'move').mockResolvedValue()
+    const touch = vi.spyOn(fs, 'touch').mockResolvedValue()
+    const mkdir = vi.spyOn(fs, 'mkdir').mockResolvedValue()
+    const terminal = await mountSuspended(TerminalApp, { props: { windowId: 'blank-operands' } })
+    try {
+      const input = terminal.get('input')
+      async function run(command: string): Promise<void> {
+        await input.setValue(command)
+        await input.trigger('keydown', { key: 'Enter' })
+        await flushPromises()
+      }
+
+      await run('cd "work space"')
+      for (const cmd of [
+        'rm ""', 'rm "  "', 'rm \'   \'', 'mkdir " "', 'touch " "',
+        'cp -f " " existing.txt', 'cp existing.txt ""', 'mv "" existing.txt', 'mv -f existing.txt "   "'
+      ]) await run(cmd)
+      for (const operation of [remove, copy, move, touch, mkdir]) expect(operation).not.toHaveBeenCalled()
+
+      await run('touch " valid name .txt "')
+      await run('cp " valid name .txt " "copy of name.txt"')
+      await run('rm " valid name .txt "')
+      const source = { mountId: DEFAULT_MOUNT_ID, path: '/work space/ valid name .txt ' }
+      expect(touch).toHaveBeenCalledWith(source)
+      expect(copy).toHaveBeenCalledWith(source, { mountId: DEFAULT_MOUNT_ID, path: '/work space/copy of name.txt' }, { overwrite: false })
+      expect(remove).toHaveBeenCalledWith(source, true)
+    } finally {
+      terminal.unmount()
+    }
+  })
+
   it('keeps independent working drives and passes explicit references to copy and completion', async () => {
     const fs = useFileSystemStore()
     const previous = [...fs.mounts]

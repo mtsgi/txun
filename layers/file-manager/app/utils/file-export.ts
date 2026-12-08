@@ -1,5 +1,6 @@
 import { DesktopFileSystemError } from '#layers/txunos-core/app/stores/filesystem'
 import type { FileRef, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
+import { ZIP_EXPORT_DIRECTORY, zipExportLock } from '#layers/txunos-core/app/utils/filesystem-export-cache'
 import { openOpfsNamespace } from '#layers/txunos-core/app/utils/filesystem-storage'
 
 /** ZIP エクスポートに必要な読み取り API。 */
@@ -8,19 +9,29 @@ export interface ExportFileSystem {
   readFileBlob: (target: FileRef) => Promise<File>
 }
 
-/** ブラウザにダウンロードを渡す。 */
-export function downloadFile(blob: Blob, name: string): void {
+/** ダウンロードを開始し、ブラウザが URL を取得する猶予を置いて解放する。 */
+export function downloadFile(blob: Blob, name: string): Promise<void> {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = name
-  document.body.append(anchor)
-  anchor.click()
-  anchor.remove()
-  // ダウンロードが開始されるまでオブジェクト URL を保持する。
-  window.setTimeout(() => {
+  try {
+    anchor.href = url
+    anchor.download = name
+    document.body.append(anchor)
+    anchor.click()
+  } catch (error) {
     URL.revokeObjectURL(url)
-  }, 60_000)
+    throw error
+  } finally {
+    anchor.remove()
+  }
+
+  // アンカーから開始したダウンロードの完了はページに通知されない。
+  return new Promise((resolve) => {
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+      resolve()
+    }, 60_000)
+  })
 }
 
 interface ZipExportOptions {
@@ -75,26 +86,36 @@ export async function exportZip(fs: ExportFileSystem, entries: FileSystemEntry[]
   if (typeof navigator.storage?.getDirectory !== 'function') {
     throw new DesktopFileSystemError('UNSUPPORTED', 'Archive downloads require OPFS')
   }
-  const cache = await (await openOpfsNamespace()).getDirectoryHandle('exports', { create: true })
-  const now = Date.now()
-  for await (const [name] of cache.entries()) {
-    const created = Number(name.split('-')[0])
-    if (created && now - created > 24 * 60 * 60 * 1000) await cache.removeEntry(name).catch(() => {})
-  }
-  const name = `${now}-${crypto.randomUUID()}.zip`
-  try {
-    const file = await cache.getFileHandle(name, { create: true })
-    const output = await file.createWritable()
-    try {
-      await writeZipArchive(fs, entries, output, options)
-    } catch (error) {
-      await output.abort().catch(() => {})
-      throw error
+  options.signal.throwIfAborted()
+  const cache = await (await openOpfsNamespace()).getDirectoryHandle(ZIP_EXPORT_DIRECTORY, { create: true })
+  const name = `export-${crypto.randomUUID()}.zip`
+  const downloadName = entries.length === 1 ? `${entries[0]!.name}.zip` : 'TxunOS.zip'
+
+  // ダウンロード開始で呼び出し元に返し、後始末が済むまで一時ファイルのロックを維持する。
+  return await new Promise<void>((resolve, reject) => {
+    async function stage(): Promise<void> {
+      options.signal.throwIfAborted()
+      try {
+        const file = await cache.getFileHandle(name, { create: true })
+        const output = await file.createWritable()
+        try {
+          await writeZipArchive(fs, entries, output, options)
+        } catch (error) {
+          await output.abort().catch(() => {})
+          throw error
+        }
+        const archive = await file.getFile()
+        options.signal.throwIfAborted()
+        const released = downloadFile(archive, downloadName)
+        resolve()
+        await released
+      } finally {
+        await cache.removeEntry(name).catch(() => {})
+      }
     }
-    options.signal.throwIfAborted()
-    downloadFile(await file.getFile(), entries.length === 1 ? `${entries[0]!.name}.zip` : 'TxunOS.zip')
-  } catch (error) {
-    await cache.removeEntry(name).catch(() => {})
-    throw error
-  }
+
+    const locks = navigator.locks
+    const task = locks ? locks.request(zipExportLock(name), stage) : stage()
+    void task.catch(reject)
+  })
 }

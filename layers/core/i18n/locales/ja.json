@@ -112,6 +112,7 @@
         "opfsUnsupported": "このブラウザでは内蔵ドライブを利用できません。",
         "deleteConfirm": "「{name}」とその中のすべてのファイルを完全に削除しますか？",
         "unmountConfirm": "「{name}」のマウントを解除しますか？ファイルはデバイスに残ります。",
+        "replace": "上書き",
         "replaceConfirm": "既存のファイル「{name}」を上書きしますか？",
         "errors": {
           "UNSUPPORTED": "このブラウザはこのファイル操作に対応していません。",

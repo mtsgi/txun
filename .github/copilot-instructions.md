@@ -45,6 +45,12 @@ Nuxt 4 Layer は `app/` を srcDir として扱う。実装は以下に配置す
   - ウィンドウ表示・一覧のアニメーションには `Transition` / `TransitionGroup` を使用する。
   - Auto-import 名は `prefix: 'Apps'` を前提に `AppMeta.component` と一致させる（例: `components/apps/MyApp.vue` → `AppsMyApp`）。
 
+## 共通ダイアログ
+
+- 汎用の入力・確認・通知は `useWindowDialog()` を優先する。アプリからは `useWindowDialog(props.windowId)` を使い、デスクトップ共通機能はウィンドウ ID を省略する。
+- 削除などは `destructive: true` を指定する。確認前に操作対象を保持し、確定後は対象がまだ存在する場合だけ処理する。
+- ファイル選択や衝突解決など固有の操作 UI は専用コンポーネントを使う。PWA インストール、外部ディレクトリ選択、権限要求はブラウザの API を使う。
+
 ## レスポンシブ設計 & コンテナクエリ規約
 
 - **OS 側とアプリ側の役割分担**:
