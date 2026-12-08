@@ -87,6 +87,7 @@ export default defineNuxtConfig({
   },
 
   fonts: {
+    throwOnError: false,
     families: [
       { name: 'Inter', provider: 'google' },
       { name: 'Poppins', provider: 'google' },
@@ -103,5 +104,10 @@ export default defineNuxtConfig({
       useCookie: true
     },
     strategy: 'no_prefix'
+  },
+
+  pinia: {
+    // レイヤーのストアは既存の composables 経由で自動インポートする。
+    storesDirs: []
   }
 })
