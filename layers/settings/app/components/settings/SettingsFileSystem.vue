@@ -1,6 +1,8 @@
 <script setup lang="ts">
+const props = defineProps<{ windowId: string }>()
+
 const fileSystem = useFileSystem()
-const manager = useDriveManagement()
+const manager = useDriveManagement(props.windowId)
 const message = useFileSystemMessages()
 const { t } = useI18n()
 
@@ -85,14 +87,14 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="section-content min-w-0 space-y-5">
     <section
       v-for="kind in groups"
       :key="kind"
-      class="space-y-2"
+      class="min-w-0 space-y-2"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-semibold">
+        <h3 class="wrap-anywhere font-semibold">
           {{ t(`core.desktop.filesystem.${kind}`) }}
         </h3>
         <UButton
@@ -165,7 +167,7 @@ onMounted(async () => {
 
     <section class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h3 class="font-semibold">
+        <h3 class="wrap-anywhere font-semibold">
           {{ t('apps.settings.storageUsage') }}
         </h3>
         <UButton
@@ -220,7 +222,7 @@ onMounted(async () => {
     </section>
 
     <section class="space-y-2">
-      <h3 class="font-semibold">
+      <h3 class="wrap-anywhere font-semibold">
         {{ t('apps.settings.storagePersistence') }}
       </h3>
       <p class="text-sm">
@@ -240,3 +242,9 @@ onMounted(async () => {
     </section>
   </div>
 </template>
+
+<style scoped>
+.section-content {
+  padding: 1.25rem;
+}
+</style>

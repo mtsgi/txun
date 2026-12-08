@@ -85,6 +85,18 @@
       "settings": {
         "open": "Open Settings"
       },
+      "dialog": {
+        "prompt": "Input",
+        "confirm": "Confirm",
+        "alert": "Notice",
+        "input": "Value",
+        "name": "Name",
+        "required": "Enter a value.",
+        "invalidName": "This name is invalid.",
+        "create": "Create",
+        "ok": "OK",
+        "cancel": "Cancel"
+      },
       "filesystem": {
         "internal": "Internal drives",
         "external": "External mounts",

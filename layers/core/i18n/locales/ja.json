@@ -85,6 +85,18 @@
       "settings": {
         "open": "設定を開く"
       },
+      "dialog": {
+        "prompt": "入力",
+        "confirm": "確認",
+        "alert": "お知らせ",
+        "input": "入力内容",
+        "name": "名前",
+        "required": "入力してください。",
+        "invalidName": "この名前は使用できません。",
+        "create": "作成",
+        "ok": "OK",
+        "cancel": "キャンセル"
+      },
       "filesystem": {
         "internal": "内蔵ドライブ",
         "external": "外部マウント",

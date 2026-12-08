@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { basenameFsPath, dirnameFsPath, isValidFsEntryName, joinFsPath, normalizeFsPath, splitFsPath } from '../utils/filesystem-path'
+import { basenameFsPath, dirnameFsPath, isValidDriveName, isValidFsEntryName, joinFsPath, normalizeFsPath, splitFsPath } from '../utils/filesystem-path'
 import {
   DEFAULT_MOUNT_ID,
   deleteExternalMount,
@@ -62,11 +62,10 @@ function checkName(name: string): void {
 }
 
 function driveName(name: string): string {
-  const value = name.trim()
-  if (!value || /[:/\\]/.test(value) || [...value].some(char => char.charCodeAt(0) < 32)) {
+  if (!isValidDriveName(name)) {
     throw new DesktopFileSystemError('INVALID_PATH', 'Invalid drive name', name)
   }
-  return value
+  return name.trim()
 }
 
 function internalMount(record: InternalDriveRecord, available: boolean): FileSystemMount {

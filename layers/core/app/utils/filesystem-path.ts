@@ -101,3 +101,9 @@ export function isValidFsEntryName(name: string): boolean {
   }
   return true
 }
+
+/** ドライブ付きパスで使用できる表示名かを判定する。 */
+export function isValidDriveName(name: string): boolean {
+  const value = name.trim()
+  return !!value && !/[:/\\]/.test(value) && ![...value].some(char => char.charCodeAt(0) < 32)
+}

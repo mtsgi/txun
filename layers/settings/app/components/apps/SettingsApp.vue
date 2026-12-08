@@ -89,7 +89,7 @@ watch(
         <SettingsShortcuts />
       </template>
       <template #filesystem>
-        <SettingsFileSystem />
+        <SettingsFileSystem :window-id="props.windowId" />
       </template>
       <template #device>
         <SettingsDevice />
@@ -151,7 +151,10 @@ watch(
             <SettingsLanguage v-else-if="activeSection === 'language'" />
             <SettingsTaskbar v-else-if="activeSection === 'taskbar'" />
             <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
-            <SettingsFileSystem v-else-if="activeSection === 'filesystem'" />
+            <SettingsFileSystem
+              v-else-if="activeSection === 'filesystem'"
+              :window-id="props.windowId"
+            />
             <SettingsDevice v-else-if="activeSection === 'device'" />
             <SettingsAbout v-else-if="activeSection === 'about'" />
           </div>

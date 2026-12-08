@@ -18,7 +18,8 @@ const fileSystem = useFileSystem()
 const desktopStore = useDesktopStore()
 const clipboardStore = useClipboardStore()
 const { openApp } = useWindowManager()
-const driveManager = useDriveManagement()
+const driveManager = useDriveManagement(props.windowId)
+const dialog = useWindowDialog(props.windowId)
 const toErrorMessage = useFileSystemMessages()
 const favoriteStore = useFileFavorites()
 const { favorites, legacy } = favoriteStore
@@ -167,7 +168,10 @@ function toggleFavorite(target: FileRef): void {
 async function assignFavorite(path: string): Promise<void> {
   if (!current.value || !activeMount.value?.available) return
   const target = { mountId: current.value.mountId, path }
-  if (!window.confirm(t('apps.fileManager.assignFavorite', { path, drive: mountLabel(target.mountId) }))) return
+  if (!await dialog.confirm({
+    title: t('apps.fileManager.favorites'),
+    description: t('apps.fileManager.assignFavorite', { path, drive: mountLabel(target.mountId) })
+  })) return
   try {
     if (!await fileSystem.exists(target)) throw new DesktopFileSystemError('NOT_FOUND', 'Favorite does not exist', path)
     favoriteStore.assign(target)
@@ -527,14 +531,22 @@ function handleExternalPasteFiles(event: Event): void {
   })
 }
 
+function validateEntryName(value: string): string | undefined {
+  return isValidFsEntryName(value) ? undefined : t('core.desktop.dialog.invalidName')
+}
+
 async function createEntry(kind: 'file' | 'directory'): Promise<void> {
   const base = current.value
   if (!base || !activeMount.value?.available) return
-  const name = window.prompt(t(kind === 'file' ? 'apps.fileManager.newFilePrompt' : 'apps.fileManager.newFolderPrompt'))?.trim()
-  if (!name) return
+  const name = await dialog.prompt({
+    title: t(kind === 'file' ? 'apps.fileManager.newFile' : 'apps.fileManager.newFolder'),
+    inputLabel: t('core.desktop.dialog.name'),
+    confirmLabel: t('core.desktop.dialog.create'),
+    validate: validateEntryName
+  })
+  if (name === null) return
   try {
-    if (!isValidFsEntryName(name)) throw new DesktopFileSystemError('INVALID_PATH', 'Invalid entry name', name)
-    const target = { ...base, path: joinFsPath(base.path, name) }
+    const target = { ...base, path: joinFsPath(base.path, name.trim()) }
     if (kind === 'file') await fileSystem.writeTextFile(target, '')
     else await fileSystem.mkdir(target, false, true)
   } catch (error) {
@@ -542,8 +554,13 @@ async function createEntry(kind: 'file' | 'directory'): Promise<void> {
   }
 }
 
-async function renameEntry(entry: FileSystemEntry) {
-  const nextName = window.prompt(t('apps.fileManager.renamePrompt'), entry.name)?.trim()
+async function renameEntry(entry: FileSystemEntry): Promise<void> {
+  const nextName = (await dialog.prompt({
+    title: t('apps.fileManager.rename'),
+    inputLabel: t('core.desktop.dialog.name'),
+    initialValue: entry.name,
+    validate: validateEntryName
+  }))?.trim()
   if (!nextName || nextName === entry.name) return
   try {
     await fileSystem.rename(entry, nextName)
@@ -552,8 +569,13 @@ async function renameEntry(entry: FileSystemEntry) {
   }
 }
 
-async function deleteEntry(entry: FileSystemEntry) {
-  if (!window.confirm(t('apps.fileManager.deleteConfirm', { name: entry.name }))) return
+async function deleteEntry(entry: FileSystemEntry): Promise<void> {
+  if (!await dialog.confirm({
+    title: t('apps.fileManager.delete'),
+    description: t('apps.fileManager.deleteConfirm', { name: entry.name }),
+    confirmLabel: t('apps.fileManager.delete'),
+    destructive: true
+  })) return
   try {
     await fileSystem.deleteEntry(entry, entry.kind === 'directory')
   } catch (error) {
