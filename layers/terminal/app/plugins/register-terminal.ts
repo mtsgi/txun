@@ -10,6 +10,13 @@ export default defineNuxtPlugin(() => {
     component: 'AppsTerminalApp',
     defaultWidth: 700,
     defaultHeight: 440,
-    category: 'system'
+    category: 'system',
+    intents: [
+      {
+        actions: ['open'],
+        kind: 'directory',
+        window: 'new'
+      }
+    ]
   })
 })

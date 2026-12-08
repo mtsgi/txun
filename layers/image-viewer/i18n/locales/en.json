@@ -1,6 +1,8 @@
 {
   "apps": {
     "imageViewer": {
+      "previousImage": "Previous image",
+      "nextImage": "Next image",
       "name": "Image Viewer",
       "open": "Open File",
       "dropHere": "Drag & drop an image here",

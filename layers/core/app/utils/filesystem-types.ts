@@ -29,6 +29,7 @@ export interface FileSystemMount {
 export interface FileSystemEntry extends FileRef {
   name: string
   kind: 'file' | 'directory'
+  mime?: string
   size?: number
   lastModified?: number
 }

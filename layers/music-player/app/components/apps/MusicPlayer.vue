@@ -5,6 +5,7 @@ const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const desktop = useDesktopStore()
+const { resolveCandidates } = useIntent()
 const launchArgs = computed(() => desktop.windows.find(window => window.id === props.windowId)?.args)
 
 const AUDIO_EXTENSIONS = new Set([
@@ -14,6 +15,7 @@ const AUDIO_EXTENSIONS = new Set([
 interface Track {
   name: string
   path: string
+  mountId: string
   url: string
 }
 
@@ -52,13 +54,13 @@ function trackNameFromPath(path: string): string {
   return filename.replace(/\.[^.]+$/, '') || t('apps.musicPlayer.unknownTrack')
 }
 
-async function addTrackFromPath(path: string, mountId: string, autoPlay = false): Promise<void> {
-  if (!isAudioPath(path)) {
+async function addTrackFromPath(path: string, mountId: string, autoPlay = false, intentMatch = false, signal?: AbortSignal): Promise<void> {
+  if (!intentMatch && !isAudioPath(path)) {
     notify(t('apps.musicPlayer.notAudio'), { type: 'warning' })
     return
   }
 
-  const existingIndex = tracks.value.findIndex(track => track.path === path)
+  const existingIndex = tracks.value.findIndex(track => track.path === path && track.mountId === mountId)
   if (existingIndex >= 0) {
     if (autoPlay) {
       loadTrack(existingIndex)
@@ -69,22 +71,18 @@ async function addTrackFromPath(path: string, mountId: string, autoPlay = false)
 
   try {
     const blob = await fileSystem.readFileBlob({ path, mountId })
+    if (signal?.aborted || !desktop.getWindowById(props.windowId)) return
     const url = URL.createObjectURL(blob)
     const nextIndex = tracks.value.length
     tracks.value.push({
       name: trackNameFromPath(path),
-      path: path,
+      path,
+      mountId,
       url
     })
 
-    if (currentIndex.value === -1) {
-      loadTrack(nextIndex)
-    }
-
-    if (autoPlay) {
-      loadTrack(nextIndex)
-      await togglePlay(true)
-    }
+    if (currentIndex.value === -1 || autoPlay) loadTrack(nextIndex)
+    if (autoPlay) await togglePlay(true)
   } catch (error) {
     localError.value = toErrorMessage(error)
   }
@@ -155,6 +153,7 @@ function removeTrack(index: number): void {
 function loadTrack(index: number): void {
   const track = tracks.value[index]
   if (!track || !audioRef.value) return
+  localError.value = null
   currentIndex.value = index
   audioRef.value.src = track.url
   audioRef.value.load()
@@ -283,6 +282,15 @@ watch(launchArgs, async (args) => {
   const mountId = typeof args.mountId === 'string' ? args.mountId : fileSystem.defaultMountId
   await addTrackFromPath(args.path, mountId)
 }, { immediate: true })
+
+useAppIntent(props.windowId, async ({ action, items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind !== 'file') continue
+    const match = resolveCandidates(action, item).some(candidate => candidate.app.id === 'music-player' && candidate.specificity > 0)
+    await addTrackFromPath(item.ref.path, item.ref.mountId, action === 'play' && currentIndex.value === -1, match, signal)
+  }
+})
 
 onBeforeUnmount(() => {
   for (const track of tracks.value) {
@@ -415,7 +423,7 @@ const currentTrackName = computed((): string => {
         >
           <li
             v-for="(track, index) in tracks"
-            :key="track.path"
+            :key="JSON.stringify([track.mountId, track.path])"
             class="playlist-item"
             :class="{ active: index === currentIndex }"
             @click="loadTrack(index); if (!isPlaying) togglePlay(true)"
@@ -441,6 +449,7 @@ const currentTrackName = computed((): string => {
       @loadedmetadata="onLoadedMetadata"
       @play="onPlay"
       @pause="onPause"
+      @error="localError = t('apps.musicPlayer.notAudio')"
       @ended="onEnded"
     />
   </div>

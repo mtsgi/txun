@@ -40,8 +40,30 @@ const name = await dialogs.prompt({
 
 Each request keeps its owner and is displayed in arrival order. Closing the owner cancels its displayed and queued requests. Cancellation resolves a prompt with `null`, a confirmation with `false`, and an alert with no value. Omit the window ID for a desktop-wide request, or pass `windowId` with a request to override the default owner. Prompts require a non-blank value by default, and confirmations accept `destructive: true` for the danger style.
 
+## Intents
+
+Declare the actions and data your Layer receives in `registerApp({ …, intents })`.
+Each rule specifies its action list, data kind, optional file formats and priority,
+window policy, and batch support.
+
+```ts
+const { dispatchIntent } = useIntent(props.windowId)
+const result = await dispatchIntent({
+  action: 'open',
+  items: [{ kind: 'file', ref: { mountId, path } }]
+})
+```
+
+Register the same receiver for new and existing windows with
+`useAppIntent(props.windowId, (intent, signal) => { … })`. The signal is
+aborted when the receiving window closes. The dispatch result reports handoff
+per input item. App-specific work, including file changes, stays with the receiver.
+
 ## Exports
 
+- `@txun/core/intent`
+- `@txun/core/composables/useIntent`
+- `@txun/core/composables/useAppIntent`
 - `@txun/core/composables/useWindowDialog`
 - `@txun/core/stores/desktop`
 - `@txun/core/stores/filesystem`

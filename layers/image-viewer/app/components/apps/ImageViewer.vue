@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { IntentData } from '#layers/txunos-core/app/utils/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 
 const props = defineProps<{ windowId: string }>()
@@ -7,6 +8,7 @@ const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const store = useDesktopStore()
+const { resolveCandidates } = useIntent()
 const win = computed(() => store.getWindowById(props.windowId))
 
 const IMAGE_EXTENSIONS = new Set([
@@ -23,6 +25,8 @@ const rotation = ref(0)
 const imageInfo = ref<{ name: string, size: string } | null>(null)
 
 const localError = ref<string | null>(null)
+const gallery = shallowRef<Extract<IntentData, { kind: 'file' }>[]>([])
+const galleryIndex = ref(0)
 
 const containerRef = ref<HTMLElement | null>(null)
 const containerWidth = ref(700)
@@ -43,8 +47,8 @@ function isImageFile(path: string): boolean {
   return Array.from(IMAGE_EXTENSIONS).some(ext => lower.endsWith(ext))
 }
 
-async function openPath(path: string, selectedMountId?: string): Promise<void> {
-  if (!isImageFile(path)) {
+async function openPath(path: string, selectedMountId?: string, intentMatch = false): Promise<void> {
+  if (!intentMatch && !isImageFile(path)) {
     notify(t('apps.imageViewer.notImage'), { type: 'warning' })
     return
   }
@@ -58,7 +62,7 @@ async function openPath(path: string, selectedMountId?: string): Promise<void> {
 
   try {
     const blob = await fileSystem.readFileBlob({ path, mountId })
-    if (loadId !== activeLoadId) return
+    if (loadId !== activeLoadId || !win.value) return
 
     if (currentObjectUrl) {
       URL.revokeObjectURL(currentObjectUrl)
@@ -106,6 +110,7 @@ async function triggerOpenImage(): Promise<void> {
     multiple: false
   })
   if (res && !Array.isArray(res)) {
+    gallery.value = []
     await openPath(res.path, res.mountId)
   }
 }
@@ -180,7 +185,22 @@ onMounted(async () => {
   }
 })
 
+async function showGalleryImage(index: number): Promise<void> {
+  const item = gallery.value[index]
+  if (!item) return
+  galleryIndex.value = index
+  const match = resolveCandidates('open', item).some(candidate => candidate.app.id === 'image-viewer' && candidate.specificity > 0)
+  await openPath(item.ref.path, item.ref.mountId, match)
+}
+
+useAppIntent(props.windowId, async ({ items }, signal) => {
+  signal.throwIfAborted()
+  gallery.value = items.filter(item => item.kind === 'file')
+  await showGalleryImage(0)
+})
+
 onBeforeUnmount(() => {
+  activeLoadId++
   if (currentObjectUrl) {
     URL.revokeObjectURL(currentObjectUrl)
     currentObjectUrl = null
@@ -211,6 +231,27 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="iv-toolbar-right">
+        <template v-if="gallery.length > 1">
+          <UButton
+            icon="i-lucide-chevron-left"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            :aria-label="t('apps.imageViewer.previousImage')"
+            :disabled="galleryIndex === 0"
+            @click="showGalleryImage(galleryIndex - 1)"
+          />
+          <span class="iv-zoom">{{ galleryIndex + 1 }}/{{ gallery.length }}</span>
+          <UButton
+            icon="i-lucide-chevron-right"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            :aria-label="t('apps.imageViewer.nextImage')"
+            :disabled="galleryIndex + 1 >= gallery.length"
+            @click="showGalleryImage(galleryIndex + 1)"
+          />
+        </template>
         <UButton
           icon="i-lucide-zoom-out"
           variant="ghost"
@@ -275,6 +316,7 @@ onBeforeUnmount(() => {
             class="iv-image"
             :style="{ transform: imageTransform }"
             draggable="false"
+            @error="localError = t('apps.imageViewer.notImage')"
           >
         </template>
 

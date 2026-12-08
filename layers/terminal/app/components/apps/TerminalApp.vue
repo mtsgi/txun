@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { IntentData } from '#layers/txunos-core/app/utils/intent'
 import type { FileRef } from '#layers/txunos-core/app/stores/filesystem'
 import { findTerminalDrive, quoteTerminal, terminalFileRef, tokenizeTerminal, transferTerminalArgs } from '../../utils/terminal-path'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
@@ -10,6 +11,7 @@ const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const { openApp, closeWindow } = useWindowManager()
 const desktopStore = useDesktopStore()
+const { dispatchIntent } = useIntent(props.windowId)
 
 interface HistoryEntry {
   id: string
@@ -122,6 +124,7 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     `  notify <msg>  — ${t('apps.terminal.help.notify')}`,
     `  exit          — ${t('apps.terminal.help.exit')}`,
     `  open <appId>  — ${t('apps.terminal.help.open')}`,
+    `  intent <action> <target>...  — ${t('apps.terminal.help.intent')}`,
     `  kill <id>     — ${t('apps.terminal.help.kill')}`,
     `  apps          — ${t('apps.terminal.help.apps')}`
   ].join('\n'),
@@ -218,6 +221,27 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     const windowOptions = filePath === undefined ? undefined : { args: { ...resolveTargetPath(filePath) } }
     const winId = desktopStore.openWindow(app, windowOptions)
     return winId ? t('apps.terminal.result.open', { name: app.name }) : t('apps.terminal.error.openFailed')
+  },
+  intent: async ([action, ...args]) => {
+    if (!action || !args.length) return t('apps.terminal.usage.intent')
+    const items: IntentData[] = []
+    for (const arg of args) {
+      if (/^https?:\/\//i.test(arg)) {
+        items.push({ kind: 'url', url: arg })
+      } else {
+        const ref = resolveTargetPath(arg)
+        const { kind } = await fileSystem.stat(ref)
+        items.push({ kind, ref })
+      }
+    }
+    const result = await dispatchIntent({ action, items })
+    if (result.preferenceError) notify(t('core.desktop.intent.saveFailed'), { type: 'error' })
+    switch (result.status) {
+      case 'delivered': return t('apps.terminal.result.intent')
+      case 'cancelled': return t('apps.terminal.result.intentCancelled')
+      case 'no-candidate': return t('core.desktop.intent.noCandidate')
+      case 'failed': return t('core.desktop.intent.failed')
+    }
   },
   kill: async (args) => {
     const target = args[0]
@@ -428,6 +452,7 @@ function getCommandSyntax(name: string): string {
     use: 'use <mount>',
     notify: 'notify <msg>',
     exit: 'exit',
+    intent: 'intent <action> <target>...',
     open: 'open [appId] [filePath]',
     kill: 'kill [windowId | appId]',
     apps: 'apps'
@@ -611,6 +636,16 @@ onMounted(async () => {
       cwdByMount.value[target.mountId] = target.path
     } catch (error) {
       notify(formatFsError(error), { type: 'error' })
+    }
+  }
+})
+
+useAppIntent(props.windowId, ({ items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind === 'directory') {
+      selectedMountId.value = item.ref.mountId
+      cwdByMount.value[item.ref.mountId] = item.ref.path
     }
   }
 })

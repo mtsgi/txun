@@ -10,6 +10,15 @@ export default defineNuxtPlugin(() => {
     component: 'AppsFileManager',
     defaultWidth: 640,
     defaultHeight: 480,
-    category: 'system'
+    category: 'system',
+    intents: [
+      {
+        actions: ['open'],
+        kind: 'directory',
+        priority: 10,
+        window: 'new',
+        batch: true
+      }
+    ]
   })
 })

@@ -1,6 +1,27 @@
 {
   "apps": {
     "settings": {
+      "intent": {
+        "formatAll": "All formats",
+        "formatExtension": "Extensions",
+        "formatMime": "MIME types",
+        "formatFilename": "File names",
+        "formatKind": "Data types",
+        "filterFormat": "Filter by format",
+        "automatic": "Automatic",
+        "title": "Default apps",
+        "reuseScope": "Window reuse scope",
+        "currentDesktop": "Current virtual desktop only",
+        "allDesktops": "All virtual desktops",
+        "search": "Search formats or apps",
+        "ask": "Choose when opening",
+        "change": "Change",
+        "reset": "Reset",
+        "resetAll": "Reset all",
+        "confirmReset": "Reset all app associations to their defaults?",
+        "empty": "No matching associations.",
+        "unavailable": "The saved app ({app}) is unavailable."
+      },
       "name": "Settings",
       "theme": "Theme",
       "primaryColor": "Accent Color",

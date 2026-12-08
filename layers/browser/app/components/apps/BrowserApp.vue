@@ -1,7 +1,16 @@
 <script setup lang="ts">
+import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
+import { basenameFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
+import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
+import { createLocalHtmlPreview } from '../../utils/local-html'
+
 const { windowId } = defineProps<{ windowId: string }>()
 const { t } = useI18n()
 const { saveState, loadState } = useDesktopStorage()
+const { readTextFile } = useFileSystem()
+const { resolveCandidates } = useIntent()
+const { notify } = useDesktopNotification()
+const intentStore = useIntentStore()
 
 /** ブラウザタブの状態 */
 interface BrowserTab {
@@ -12,6 +21,7 @@ interface BrowserTab {
   historyUrls: string[]
   historyIndex: number
   isLoading: boolean
+  localFile?: FileRef
 }
 
 /** ブックマークの型 */
@@ -30,7 +40,7 @@ const SETTINGS_KEY = `browser-settings-${windowId}`
 const DEFAULT_HOME = 'https://example.com'
 
 /** タブ一覧 */
-const tabs = ref<BrowserTab[]>([createTab(DEFAULT_HOME)])
+const tabs = ref<BrowserTab[]>(intentStore.hasPending(windowId) ? [] : [createTab(DEFAULT_HOME)])
 /** 現在アクティブなタブの ID */
 const activeTabId = ref(tabs.value[0]?.id ?? '')
 /** ブックマーク一覧 */
@@ -46,6 +56,31 @@ const editingHomeUrl = ref(DEFAULT_HOME)
 const activeTab = computed<BrowserTab | undefined>(
   () => tabs.value.find(t => t.id === activeTabId.value)
 )
+
+const previewDocument = shallowRef<string>()
+const previewError = ref(false)
+const previewRevision = ref(0)
+
+watch([() => activeTab.value?.localFile, activeTabId, showSettings, previewRevision], async ([file, id, settings], _, onCleanup) => {
+  let stale = false
+  previewDocument.value = undefined
+  previewError.value = false
+  const tab = tabs.value.find(entry => entry.id === id)
+  if (!file || settings || !tab) return
+  onCleanup(() => {
+    stale = true
+    tab.isLoading = false
+  })
+  tab.isLoading = true
+  try {
+    const html = await readTextFile(file)
+    if (!stale) previewDocument.value = createLocalHtmlPreview(html)
+  } catch {
+    if (!stale) previewError.value = true
+  } finally {
+    if (!stale) tab.isLoading = false
+  }
+})
 
 /** 現在の URL が HTTPS かどうか */
 const isSecure = computed(() => activeTab.value?.url.startsWith('https://') ?? false)
@@ -82,14 +117,23 @@ function createTab(url: string): BrowserTab {
 
 /** 新しいタブを追加する */
 function addTab(): void {
-  const tab = createTab(homeUrl.value)
+  insertTab(createTab(homeUrl.value))
+}
+
+function insertTab(tab: BrowserTab): void {
   tabs.value.push(tab)
   activeTabId.value = tab.id
 }
 
-/** タブを閉じる（最後の1つは閉じない） */
+/** タブを閉じる。最後のローカルプレビューは、空のホームタブに戻す。 */
 function closeTab(id: string): void {
-  if (tabs.value.length <= 1) return
+  if (tabs.value.length === 1) {
+    if (!tabs.value[0]?.localFile) return
+    const home = createTab(homeUrl.value)
+    tabs.value = [home]
+    activeTabId.value = home.id
+    return
+  }
   const idx = tabs.value.findIndex(t => t.id === id)
   if (idx === -1) return
   tabs.value.splice(idx, 1)
@@ -102,7 +146,7 @@ function closeTab(id: string): void {
 /** アドレスバーの内容でナビゲートする */
 function navigate(): void {
   const tab = activeTab.value
-  if (!tab) return
+  if (!tab || tab.localFile) return
   let target = tab.inputUrl.trim()
   if (!target) return
   if (!/^https?:\/\//i.test(target)) target = 'https://' + target
@@ -152,6 +196,10 @@ function goForward(): void {
 function refresh(): void {
   const tab = activeTab.value
   if (!tab) return
+  if (tab.localFile) {
+    previewRevision.value++
+    return
+  }
   tab.isLoading = true
   const url = tab.url
   tab.url = ''
@@ -164,7 +212,8 @@ function refresh(): void {
 function goHome(): void {
   const tab = activeTab.value
   if (!tab) return
-  applyNavigation(tab, homeUrl.value)
+  if (tab.localFile) addTab()
+  else applyNavigation(tab, homeUrl.value)
 }
 
 /** iframe のロード完了ハンドラ */
@@ -175,7 +224,7 @@ function onIframeLoad(tab: BrowserTab): void {
 /** ブックマーク切り替え */
 async function toggleBookmark(): Promise<void> {
   const tab = activeTab.value
-  if (!tab) return
+  if (!tab || tab.localFile) return
   const idx = bookmarks.value.findIndex(b => b.url === tab.url)
   if (idx !== -1) {
     bookmarks.value.splice(idx, 1)
@@ -189,7 +238,8 @@ async function toggleBookmark(): Promise<void> {
 function openBookmark(bm: Bookmark): void {
   const tab = activeTab.value
   if (!tab) return
-  applyNavigation(tab, bm.url)
+  if (tab.localFile) insertTab(createTab(bm.url))
+  else applyNavigation(tab, bm.url)
 }
 
 /** ブックマークを削除する */
@@ -250,13 +300,42 @@ onMounted(async () => {
     homeUrl.value = savedSettings.homeUrl
     // 初期タブのホームも更新
     const first = tabs.value[0]
-    if (first && first.url === DEFAULT_HOME) {
+    if (first && !first.localFile && first.url === DEFAULT_HOME) {
       first.url = homeUrl.value
       first.inputUrl = homeUrl.value
       first.title = homeUrl.value
       first.historyUrls = [homeUrl.value]
     }
   }
+})
+useAppIntent(windowId, ({ action, items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind === 'url') {
+      try {
+        const url = new URL(item.url)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Unsupported URL')
+        insertTab(createTab(url.href))
+      } catch {
+        notify(t('apps.browser.unsupportedPreview'), { type: 'warning' })
+      }
+    }
+    if (item.kind === 'file') {
+      const match = resolveCandidates(action, item).some(candidate => candidate.app.id === 'browser' && candidate.specificity > 0)
+      if (!match) {
+        notify(t('apps.browser.unsupportedPreview'), { type: 'warning' })
+        continue
+      }
+      const title = basenameFsPath(item.ref.path)
+      const tab = createTab('')
+      tab.localFile = item.ref
+      tab.title = title
+      tab.inputUrl = `${item.ref.mountId}:${item.ref.path}`
+      insertTab(tab)
+    }
+  }
+  if (!tabs.value.length) insertTab(createTab(homeUrl.value))
+  showSettings.value = false
 })
 </script>
 
@@ -279,7 +358,7 @@ onMounted(async () => {
           />
           <span class="tab-title">{{ tab.title }}</span>
           <button
-            v-if="tabs.length > 1"
+            v-if="tabs.length > 1 || tab.localFile"
             type="button"
             class="tab-close"
             :aria-label="$t('apps.browser.closeTab')"
@@ -332,8 +411,8 @@ onMounted(async () => {
             size="xs"
             variant="ghost"
             color="neutral"
-            :icon="activeTab.isLoading ? 'i-lucide-x' : 'i-lucide-refresh-cw'"
-            @click="activeTab.isLoading ? (activeTab.isLoading = false) : refresh()"
+            :icon="activeTab.isLoading && !activeTab.localFile ? 'i-lucide-x' : 'i-lucide-refresh-cw'"
+            @click="activeTab.isLoading && !activeTab.localFile ? (activeTab.isLoading = false) : refresh()"
           />
         </UTooltip>
         <UTooltip :text="$t('apps.browser.home')">
@@ -355,6 +434,7 @@ onMounted(async () => {
         />
         <UInput
           v-model="activeTab.inputUrl"
+          :readonly="Boolean(activeTab.localFile)"
           size="sm"
           :placeholder="$t('apps.browser.addressBar')"
           class="address-input"
@@ -371,6 +451,7 @@ onMounted(async () => {
             :variant="isBookmarked ? 'soft' : 'ghost'"
             :color="isBookmarked ? 'warning' : 'neutral'"
             :icon="isBookmarked ? 'i-lucide-bookmark-check' : 'i-lucide-bookmark'"
+            :disabled="Boolean(activeTab.localFile)"
             @click="toggleBookmark"
           />
         </UTooltip>
@@ -460,11 +541,26 @@ onMounted(async () => {
 
     <!-- iframe エリア -->
     <div class="frame-area">
+      <UAlert
+        v-if="activeTab?.localFile && !showSettings && previewError"
+        color="error"
+        variant="soft"
+        :description="t('apps.browser.previewFailed')"
+      />
       <template
         v-for="tab in tabs"
         :key="tab.id"
       >
         <iframe
+          v-if="tab.localFile && tab.id === activeTabId && !showSettings && previewDocument"
+          :srcdoc="previewDocument"
+          class="browser-frame"
+          sandbox="allow-scripts"
+          referrerpolicy="no-referrer"
+          :title="t('apps.browser.localPreview', { name: tab.title })"
+        />
+        <iframe
+          v-else-if="!tab.localFile"
           v-show="tab.id === activeTabId && !showSettings"
           :src="tab.url"
           class="browser-frame"

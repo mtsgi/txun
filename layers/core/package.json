@@ -8,6 +8,9 @@
     "nuxt.config.ts"
   ],
   "exports": {
+    "./intent": "./app/utils/intent.ts",
+    "./composables/useIntent": "./app/composables/useIntent.ts",
+    "./composables/useAppIntent": "./app/composables/useAppIntent.ts",
     "./composables/useWindowDialog": "./app/composables/useWindowDialog.ts",
     "./stores/desktop": "./app/stores/desktop.ts",
     "./stores/filesystem": "./app/stores/filesystem.ts"

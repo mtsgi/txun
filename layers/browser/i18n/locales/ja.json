@@ -1,6 +1,9 @@
 {
   "apps": {
     "browser": {
+      "localPreview": "ローカルプレビュー {name}",
+      "previewFailed": "ローカル HTML を読み込めませんでした。",
+      "unsupportedPreview": "Browser が対応しているのは HTTP(S) URL と HTML ファイルです。",
       "name": "ブラウザ",
       "addressBar": "URLを入力",
       "back": "戻る",

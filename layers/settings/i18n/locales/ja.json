@@ -1,6 +1,27 @@
 {
   "apps": {
     "settings": {
+      "intent": {
+        "formatAll": "すべての形式",
+        "formatExtension": "拡張子",
+        "formatMime": "MIME タイプ",
+        "formatFilename": "ファイル名",
+        "formatKind": "データ種別",
+        "filterFormat": "形式で絞り込む",
+        "automatic": "自動",
+        "title": "既定のアプリ",
+        "reuseScope": "ウィンドウの再利用範囲",
+        "currentDesktop": "現在の仮想デスクトップのみ",
+        "allDesktops": "すべての仮想デスクトップ",
+        "search": "形式やアプリで検索",
+        "ask": "起動時に選択",
+        "change": "変更",
+        "reset": "リセット",
+        "resetAll": "すべてリセット",
+        "confirmReset": "関連付けを初期状態に戻しますか？",
+        "empty": "該当する関連付けがありません。",
+        "unavailable": "設定したアプリ（{app}）は利用できません。"
+      },
       "name": "設定",
       "theme": "テーマ",
       "primaryColor": "アクセントカラー",

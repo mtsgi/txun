@@ -15,6 +15,7 @@
       "mountNotFound": "Working directory not found: {target}",
       "emptyDirectory": "Directory is empty",
       "usage": {
+        "intent": "Usage: intent ACTION TARGET...",
         "use": "usage: use [mountId | mountName]",
         "cat": "usage: cat [path]",
         "mkdir": "usage: mkdir [path]",
@@ -26,6 +27,8 @@
         "kill": "usage: kill [windowId | appId]"
       },
       "result": {
+        "intent": "Sent the targets to their apps.",
+        "intentCancelled": "Cancelled the launch.",
         "mkdir": "Directory created: {path}",
         "touch": "File created: {path}",
         "rm": "Removed: {path}",
@@ -50,6 +53,7 @@
         "noActiveWindows": "No active windows."
       },
       "help": {
+        "intent": "Send an intent for files, folders, or URLs",
         "title": "Available commands:",
         "help": "show this help",
         "echo": "print message",

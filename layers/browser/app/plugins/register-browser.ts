@@ -10,6 +10,22 @@ export default defineNuxtPlugin(() => {
     component: 'AppsBrowserApp',
     defaultWidth: 900,
     defaultHeight: 600,
-    category: 'internet'
+    category: 'internet',
+    intents: [
+      {
+        actions: ['open', 'view'],
+        kind: 'url',
+        window: 'reuse',
+        batch: true
+      },
+      {
+        actions: ['open', 'view'],
+        kind: 'file',
+        extensions: ['html', 'htm'],
+        mimeTypes: ['text/html'],
+        window: 'reuse',
+        batch: true
+      }
+    ]
   })
 })

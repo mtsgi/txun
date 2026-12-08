@@ -10,6 +10,13 @@ export default defineNuxtPlugin(() => {
     component: 'AppsGitViewer',
     defaultWidth: 960,
     defaultHeight: 640,
-    category: 'development'
+    category: 'development',
+    intents: [
+      {
+        actions: ['open'],
+        kind: 'directory',
+        window: 'new'
+      }
+    ]
   })
 })

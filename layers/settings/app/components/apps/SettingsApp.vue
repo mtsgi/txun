@@ -37,6 +37,7 @@ const tabs = computed(() => [
   { label: t('apps.settings.languageAndTime'), icon: 'i-lucide-globe', value: 'language', slot: 'language' },
   { label: t('apps.settings.taskbar'), icon: 'i-lucide-panel-bottom', value: 'taskbar', slot: 'taskbar' },
   { label: t('apps.settings.shortcuts'), icon: 'i-lucide-keyboard', value: 'shortcuts', slot: 'shortcuts' },
+  { label: t('apps.settings.intent.title'), icon: 'i-lucide-file-cog', value: 'default-apps', slot: 'default-apps' },
   { label: t('apps.settings.filesystem'), icon: 'i-lucide-folder-tree', value: 'filesystem', slot: 'filesystem' },
   { label: t('apps.settings.device'), icon: 'i-lucide-cpu', value: 'device', slot: 'device' },
   { label: t('apps.settings.about'), icon: 'i-lucide-info', value: 'about', slot: 'about' }
@@ -87,6 +88,9 @@ watch(
       </template>
       <template #shortcuts>
         <SettingsShortcuts />
+      </template>
+      <template #default-apps>
+        <SettingsDefaultApps :window-id="props.windowId" />
       </template>
       <template #filesystem>
         <SettingsFileSystem :window-id="props.windowId" />
@@ -151,6 +155,10 @@ watch(
             <SettingsLanguage v-else-if="activeSection === 'language'" />
             <SettingsTaskbar v-else-if="activeSection === 'taskbar'" />
             <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
+            <SettingsDefaultApps
+              v-else-if="activeSection === 'default-apps'"
+              :window-id="props.windowId"
+            />
             <SettingsFileSystem
               v-else-if="activeSection === 'filesystem'"
               :window-id="props.windowId"

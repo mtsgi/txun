@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { FileRef, FileSystemChange, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
+import type { IntentAction, IntentData } from '#layers/txunos-core/app/utils/intent'
+import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import { useClipboardStore, type ClipboardEntry } from '#layers/txunos-core/app/stores/clipboard'
 
@@ -12,12 +14,13 @@ import type { ImportItem } from '../../utils/file-import'
 
 const props = defineProps<{ windowId: string }>()
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const desktopStore = useDesktopStore()
 const clipboardStore = useClipboardStore()
-const { openApp } = useWindowManager()
+const { dispatchIntent, resolveCandidates } = useIntent(props.windowId)
+const intentStore = useIntentStore()
 const driveManager = useDriveManagement(props.windowId)
 const dialog = useWindowDialog(props.windowId)
 const toErrorMessage = useFileSystemMessages()
@@ -30,7 +33,7 @@ interface FileManagerTab {
   current: FileRef
   backStack: FileRef[]
   forwardStack: FileRef[]
-  selectedPaths: string[]
+  selectedKeys: string[]
   searchQuery: string
   recursiveSearch: boolean
 }
@@ -83,36 +86,8 @@ const searchResults = ref<FileSystemEntry[]>([])
 const isSearching = ref(false)
 
 // Modals
-const appChooserOpen = ref(false)
-const targetFileForChooser = ref<FileSystemEntry | null>(null)
 const propertiesOpen = ref(false)
 const propertiesEntry = ref<FileSystemEntry | null>(null)
-
-// Default App Associations
-const DEFAULT_ASSOCIATIONS: Record<string, string> = {
-  '.txt': 'text-editor',
-  '.md': 'text-editor',
-  '.json': 'text-editor',
-  '.js': 'text-editor',
-  '.ts': 'text-editor',
-  '.html': 'text-editor',
-  '.css': 'text-editor',
-  '.scss': 'text-editor',
-  '.png': 'image-viewer',
-  '.jpg': 'image-viewer',
-  '.jpeg': 'image-viewer',
-  '.gif': 'image-viewer',
-  '.webp': 'image-viewer',
-  '.svg': 'image-viewer',
-  '.bmp': 'image-viewer',
-  '.ico': 'image-viewer',
-  '.mp4': 'video-player',
-  '.webm': 'video-player',
-  '.ogg': 'video-player',
-  '.mp3': 'music-player',
-  '.wav': 'music-player',
-  '.m4a': 'music-player'
-}
 
 // Computed Active Tab
 const activeTab = computed(() => {
@@ -186,7 +161,7 @@ function createTab(target: FileRef = current.value ?? { mountId: fileSystem.defa
     current: { ...target },
     backStack: [],
     forwardStack: [],
-    selectedPaths: [],
+    selectedKeys: [],
     searchQuery: '',
     recursiveSearch: false
   }
@@ -212,7 +187,7 @@ function duplicateTab(tab: FileManagerTab) {
   const newTab: FileManagerTab = {
     id: generateId(),
     current: { ...tab.current },
-    selectedPaths: [...tab.selectedPaths],
+    selectedKeys: [...tab.selectedKeys],
     backStack: [...tab.backStack],
     forwardStack: [...tab.forwardStack],
     searchQuery: tab.searchQuery,
@@ -283,7 +258,7 @@ async function performSearch(): Promise<void> {
 function showLocation(tab: FileManagerTab, target: FileRef): void {
   tab.current = { mountId: target.mountId, path: target.path }
   tab.searchQuery = ''
-  tab.selectedPaths = []
+  tab.selectedKeys = []
 }
 
 function navigateTo(target: FileRef): void {
@@ -378,42 +353,40 @@ async function selectTreeLocation(target: FileRef): Promise<void> {
 function selectEntry(entry: FileSystemEntry, event: MouseEvent): void {
   const tab = activeTab.value
   if (!tab) return
+  const key = keyFor(entry)
   if (event.ctrlKey || event.metaKey || event.shiftKey) {
-    tab.selectedPaths = tab.selectedPaths.includes(entry.path)
-      ? tab.selectedPaths.filter(path => path !== entry.path)
-      : [...tab.selectedPaths, entry.path]
+    tab.selectedKeys = tab.selectedKeys.includes(key)
+      ? tab.selectedKeys.filter(selected => selected !== key)
+      : [...tab.selectedKeys, key]
   } else {
-    tab.selectedPaths = [entry.path]
+    tab.selectedKeys = [key]
   }
 }
 
 function selection(entry?: FileSystemEntry): FileSystemEntry[] {
-  const selected = activeTab.value?.selectedPaths ?? []
-  if (entry && !selected.includes(entry.path)) return [entry]
-  return displayedEntries.value.filter(item => selected.includes(item.path))
+  const selected = activeTab.value?.selectedKeys ?? []
+  if (entry && !selected.includes(keyFor(entry))) return [entry]
+  return displayedEntries.value.filter(item => selected.includes(keyFor(item)))
 }
 
-// File Launcher helper
-function getAssociatedApp(path: string): string | null {
-  const ext = '.' + path.split('.').pop()?.toLowerCase()
-  return DEFAULT_ASSOCIATIONS[ext] || null
+function toIntentData(entry: FileSystemEntry): IntentData {
+  const ref = { mountId: entry.mountId, path: entry.path }
+  return entry.kind === 'directory' ? { kind: 'directory', ref } : { kind: 'file', ref, mime: entry.mime }
 }
 
-async function openFile(entry: FileSystemEntry, forceAppId?: string) {
-  const appId = forceAppId || getAssociatedApp(entry.path)
-  if (appId) {
-    openApp(appId, { args: { path: entry.path, mountId: entry.mountId } })
-  } else {
-    showAppChooserModal(entry)
+async function launchEntries(entries: FileSystemEntry[], action: IntentAction = 'open', chooseApp = false, appId?: string): Promise<void> {
+  const result = await dispatchIntent({ action, items: entries.map(toIntentData) }, { chooseApp, appId })
+  if (!desktopStore.getWindowById(props.windowId)) return
+  if (result.status === 'failed' || result.status === 'no-candidate') {
+    notify(t(result.status === 'failed' ? 'core.desktop.intent.failed' : 'core.desktop.intent.noCandidate'), { type: 'warning' })
   }
+  if (result.preferenceError) notify(t('core.desktop.intent.saveFailed'), { type: 'error' })
 }
 
-async function handleDoubleClick(entry: FileSystemEntry) {
-  if (entry.kind === 'directory') {
-    navigateTo(entry)
-  } else {
-    await openFile(entry)
-  }
+async function handleDoubleClick(entry: FileSystemEntry): Promise<void> {
+  const targets = selection(entry)
+  if (targets.length === 1 && entry.kind === 'directory') navigateTo(entry)
+  else await launchEntries(targets)
 }
 
 function copySelection(entry: FileSystemEntry, type: ClipboardState['type']): void {
@@ -518,6 +491,7 @@ async function handlePaste(clip = clipboard.value): Promise<void> {
 }
 
 function handleExternalPasteFiles(event: Event): void {
+  if (!desktopStore.visibleWindows.some(window => window.id === props.windowId)) return
   const detail = (event as CustomEvent<{ entry?: ClipboardEntry, target?: HTMLElement }>).detail
   if (detail.target && !containerRef.value?.contains(detail.target)) return
   if (!detail.target && desktopStore.focusedWindowId !== props.windowId) return
@@ -667,19 +641,6 @@ const transferMenu = computed(() => [
 ])
 
 // Modals trigger
-function showAppChooserModal(entry: FileSystemEntry) {
-  targetFileForChooser.value = entry
-  appChooserOpen.value = true
-}
-
-function selectAppForChooser(appId: string) {
-  if (targetFileForChooser.value) {
-    void openFile(targetFileForChooser.value, appId)
-  }
-  appChooserOpen.value = false
-  targetFileForChooser.value = null
-}
-
 function showProperties(entry: FileSystemEntry) {
   propertiesEntry.value = entry
   propertiesOpen.value = true
@@ -769,7 +730,7 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
       {
         label: t('apps.fileManager.openInNewTab'),
         icon: 'i-lucide-plus',
-        onSelect: () => isDir ? createTab(entry) : void openFile(entry)
+        onSelect: () => isDir ? createTab(entry) : void launchEntries([entry])
       }
     ],
     [
@@ -827,20 +788,32 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
     ]
   ]
 
-  if (!isDir && menu[0]) {
-    // Add Open With options
-    menu[0].push({
-      label: t('apps.fileManager.openWith'),
-      icon: 'i-lucide-settings-2',
-      onSelect: () => showAppChooserModal(entry)
-    })
-  }
-  if (isDir && menu[0]) {
-    menu[0].push({
-      label: t('apps.gitViewer.openInGitViewer'),
-      icon: 'i-lucide-git-branch',
-      onSelect: () => openApp('git-viewer', { args: { path: entry.path, mountId: entry.mountId } })
-    })
+  const head = menu[0]
+  if (head) {
+    const targets = selection(entry)
+    if (targets.every(target => resolveCandidates('open', toIntentData(target)).length)) {
+      head.push({
+        label: t('apps.fileManager.openWith'),
+        icon: 'i-lucide-settings-2',
+        onSelect: () => void launchEntries(targets, 'open', true)
+      })
+    }
+    for (const [action, icon] of [['view', 'i-lucide-eye'], ['edit', 'i-lucide-pencil'], ['play', 'i-lucide-play']] as const) {
+      if (targets.every(target => resolveCandidates(action, toIntentData(target)).some(candidate => candidate.specificity > 0))) {
+        head.push({ label: t(`core.desktop.intent.action.${action}`), icon, onSelect: () => void launchEntries(targets, action) })
+      }
+    }
+    if (targets.length === 1 && isDir) {
+      const ownApp = desktopStore.getWindowById(props.windowId)?.appId
+      for (const { app, specificity } of resolveCandidates('open', toIntentData(entry))) {
+        if (!specificity || app.id === ownApp) continue
+        head.push({
+          label: t('apps.fileManager.openInApp', { app: te(app.nameKey) ? t(app.nameKey) : app.name }),
+          icon: app.icon,
+          onSelect: () => void launchEntries([entry], 'open', false, app.id)
+        })
+      }
+    }
   }
   return menu
 })
@@ -976,8 +949,15 @@ onMounted(async () => {
   const args = desktopStore.windows.find(window => window.id === props.windowId)?.args
   const mountId = typeof args?.mountId === 'string' ? args.mountId : fileSystem.defaultMountId
   const path = typeof args?.path === 'string' ? fileSystem.resolvePath('/', args.path) : '/'
-  createTab({ mountId, path })
+  if (!intentStore.hasPending(props.windowId)) createTab({ mountId, path })
   await fileSystem.restoreMounts()
+})
+
+useAppIntent(props.windowId, ({ items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind === 'directory') createTab(item.ref)
+  }
 })
 
 onScopeDispose(() => {
@@ -1374,7 +1354,7 @@ onScopeDispose(() => {
               >
                 <button
                   class="grid-item"
-                  :class="{ selected: activeTab?.selectedPaths.includes(entry.path) }"
+                  :class="{ selected: activeTab?.selectedKeys.includes(keyFor(entry)) }"
                   @click="selectEntry(entry, $event)"
                   @dblclick="handleDoubleClick(entry)"
                 >
@@ -1415,7 +1395,7 @@ onScopeDispose(() => {
                   <tr
                     v-for="entry in displayedEntries"
                     :key="keyFor(entry)"
-                    :class="{ selected: activeTab?.selectedPaths.includes(entry.path) }"
+                    :class="{ selected: activeTab?.selectedKeys.includes(keyFor(entry)) }"
                     @click="selectEntry(entry, $event)"
                     @dblclick="handleDoubleClick(entry)"
                   >
@@ -1602,52 +1582,6 @@ onScopeDispose(() => {
               @click="propertiesOpen = false"
             >
               {{ t('apps.fileManager.ok') }}
-            </UButton>
-          </div>
-        </div>
-      </template>
-    </UModal>
-
-    <!-- App Chooser Modal -->
-    <UModal
-      v-model:open="appChooserOpen"
-      :ui="{ content: 'max-w-md' }"
-    >
-      <template #content>
-        <div class="modal-container">
-          <div class="modal-header">
-            <h3 class="modal-title">
-              <UIcon
-                name="i-lucide-settings"
-                class="modal-title-icon"
-              />
-              {{ t('apps.fileManager.selectApp') }}
-            </h3>
-          </div>
-          <div class="modal-body app-list">
-            <p class="modal-desc">
-              {{ t('apps.fileManager.selectAppDesc') }}
-            </p>
-            <button
-              v-for="app in desktopStore.apps"
-              :key="app.id"
-              class="app-chooser-item"
-              @click="selectAppForChooser(app.id)"
-            >
-              <UIcon
-                :name="app.icon"
-                class="app-icon"
-              />
-              <span>{{ t(app.nameKey) }}</span>
-            </button>
-          </div>
-          <div class="modal-footer">
-            <UButton
-              color="neutral"
-              variant="ghost"
-              @click="appChooserOpen = false"
-            >
-              {{ t('apps.fileManager.cancel') }}
             </UButton>
           </div>
         </div>

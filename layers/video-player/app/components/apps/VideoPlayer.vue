@@ -5,6 +5,7 @@ const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const desktop = useDesktopStore()
+const { resolveCandidates } = useIntent()
 const launchArgs = computed(() => desktop.windows.find(window => window.id === props.windowId)?.args)
 
 const VIDEO_EXTENSIONS = new Set([
@@ -14,6 +15,7 @@ const VIDEO_EXTENSIONS = new Set([
 interface VideoItem {
   name: string
   path: string
+  mountId: string
   url: string
 }
 
@@ -64,13 +66,13 @@ function videoNameFromPath(path: string): string {
   return filename.replace(/\.[^.]+$/, '') || t('apps.videoPlayer.unknownVideo')
 }
 
-async function addVideoFromPath(path: string, mountId: string, autoPlay = false): Promise<void> {
-  if (!isVideoPath(path)) {
+async function addVideoFromPath(path: string, mountId: string, autoPlay = false, intentMatch = false, signal?: AbortSignal): Promise<void> {
+  if (!intentMatch && !isVideoPath(path)) {
     notify(t('apps.videoPlayer.notVideo'), { type: 'warning' })
     return
   }
 
-  const existingIndex = videos.value.findIndex(item => item.path === path)
+  const existingIndex = videos.value.findIndex(item => item.path === path && item.mountId === mountId)
   if (existingIndex >= 0) {
     if (autoPlay) {
       loadVideo(existingIndex)
@@ -81,22 +83,18 @@ async function addVideoFromPath(path: string, mountId: string, autoPlay = false)
 
   try {
     const blob = await fileSystem.readFileBlob({ path, mountId })
+    if (signal?.aborted || !desktop.getWindowById(props.windowId)) return
     const url = URL.createObjectURL(blob)
     const nextIndex = videos.value.length
     videos.value.push({
       name: videoNameFromPath(path),
-      path: path,
+      path,
+      mountId,
       url
     })
 
-    if (currentIndex.value === -1) {
-      loadVideo(nextIndex)
-    }
-
-    if (autoPlay) {
-      loadVideo(nextIndex)
-      await togglePlay(true)
-    }
+    if (currentIndex.value === -1 || autoPlay) loadVideo(nextIndex)
+    if (autoPlay) await togglePlay(true)
   } catch (error) {
     localError.value = toErrorMessage(error)
   }
@@ -170,6 +168,7 @@ function removeVideo(index: number): void {
 function loadVideo(index: number): void {
   const item = videos.value[index]
   if (!item || !videoRef.value) return
+  localError.value = null
   currentIndex.value = index
   videoRef.value.src = item.url
   videoRef.value.load()
@@ -357,6 +356,15 @@ watch(launchArgs, async (args) => {
   await addVideoFromPath(args.path, mountId)
 }, { immediate: true })
 
+useAppIntent(props.windowId, async ({ action, items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind !== 'file') continue
+    const match = resolveCandidates(action, item).some(candidate => candidate.app.id === 'video-player' && candidate.specificity > 0)
+    await addVideoFromPath(item.ref.path, item.ref.mountId, action === 'play', match, signal)
+  }
+})
+
 onBeforeUnmount(() => {
   for (const item of videos.value) {
     URL.revokeObjectURL(item.url)
@@ -436,6 +444,7 @@ const currentVideoName = computed((): string => {
             @loadedmetadata="onLoadedMetadata"
             @play="onPlay"
             @pause="onPause"
+            @error="localError = t('apps.videoPlayer.notVideo')"
             @ended="onEnded"
           />
 
@@ -591,7 +600,7 @@ const currentVideoName = computed((): string => {
           >
             <li
               v-for="(item, index) in videos"
-              :key="item.path"
+              :key="JSON.stringify([item.mountId, item.path])"
               class="playlist-item"
               :class="{ active: index === currentIndex }"
               @click="loadVideo(index); if (!isPlaying) togglePlay(true)"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 
 const props = defineProps<{ windowId: string }>()
@@ -8,6 +9,7 @@ const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const dialogs = useWindowDialog(props.windowId)
 const store = useDesktopStore()
+const startsWithIntent = useIntentStore().hasPending(props.windowId)
 const win = computed(() => store.getWindowById(props.windowId))
 
 interface Tab {
@@ -61,7 +63,7 @@ function createNewDocument(): void {
   activeTabId.value = newTab.id
 }
 
-async function openPath(path: string, selectedMountId?: string): Promise<void> {
+async function openPath(path: string, selectedMountId?: string, signal?: AbortSignal): Promise<void> {
   const mountId = selectedMountId ?? fileSystem.defaultMountId
   if (!mountId) return
 
@@ -75,11 +77,17 @@ async function openPath(path: string, selectedMountId?: string): Promise<void> {
   localError.value = null
   try {
     const text = await fileSystem.readTextFile({ path, mountId })
+    if (signal?.aborted || !win.value) return
+    const alreadyOpen = tabs.value.find(tab => tab.path === path && tab.mountId === mountId)
+    if (alreadyOpen) {
+      activeTabId.value = alreadyOpen.id
+      return
+    }
     const name = formatEntryName(path)
 
     // Overwrite active tab if it's an unmodified "untitled.md"
     const current = activeTab.value
-    if (current && current.path === null && current.filename === 'untitled.md' && !current.isDirty && current.content === '') {
+    if (!signal && current && current.path === null && current.filename === 'untitled.md' && !current.isDirty && current.content === '') {
       current.path = path
       current.mountId = mountId
       current.filename = name
@@ -250,8 +258,20 @@ onMounted(async () => {
     }
     tabs.value.push(newTab)
     activeTabId.value = newTab.id
-  } else {
+  } else if (!startsWithIntent && !tabs.value.length) {
     createNewDocument()
+  }
+})
+
+useAppIntent(props.windowId, async ({ items }, signal) => {
+  for (const item of items) {
+    signal.throwIfAborted()
+    if (item.kind === 'file') await openPath(item.ref.path, item.ref.mountId, signal)
+    if (item.kind === 'text') {
+      const tab = { id: generateId(), filename: 'untitled.txt', path: null, content: item.text, isDirty: true, mountId: null }
+      tabs.value.push(tab)
+      activeTabId.value = tab.id
+    }
   }
 })
 </script>
