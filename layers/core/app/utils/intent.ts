@@ -24,6 +24,8 @@ export interface IntentRule {
   kind: IntentData['kind']
   filenames?: readonly string[]
   extensions?: readonly string[]
+  /** 同じ拡張子を複数アプリで扱う場合に、指定 MIME を優先する。 */
+  extensionMimeTypes?: readonly string[]
   mimeTypes?: readonly string[]
   priority?: number
   window: 'new' | 'reuse'
@@ -124,10 +126,20 @@ export function declaredIntentKeys(action: IntentAction, rule: IntentRule): Inte
   return keys
 }
 
-function specificityFor(key: IntentKey): number {
+/** MIME の宣言から設定用のカテゴリを導出する。受信能力の宣言には使用しない。 */
+export function intentMimeCategory(key: IntentKey): IntentKey | undefined {
+  if (key.format !== 'mime' || key.value.includes('*')) return
+  const slash = key.value.indexOf('/')
+  if (slash > 0 && slash < key.value.length - 1) {
+    return { ...key, value: key.value.slice(0, slash) + '/*' }
+  }
+}
+
+function specificityFor(key: IntentKey, preferExtension: boolean): number {
   switch (key.format) {
     case 'filename': return 5
-    case 'extension': return 4
+    // 曖昧な拡張子は MIME が一致しない場合、MIME より下で種別一般より上に置く。
+    case 'extension': return preferExtension ? 4 : 1.5
     case 'mime': return key.value.includes('*') ? 2 : 3
     case 'kind': return 1
   }
@@ -147,9 +159,11 @@ export function resolveIntentCandidates(apps: readonly AppMeta[], keys: readonly
     let best: IntentCandidate | undefined
     for (const rule of app.intents ?? []) {
       if (rule.kind !== target.kind || !rule.actions.includes(target.action)) continue
+      const preferExtension = !rule.extensionMimeTypes?.length || rule.extensionMimeTypes.some(mime =>
+        ids.has(intentKeyId({ action: target.action, kind: target.kind, format: 'mime', value: normalizeIntentMime(mime) })))
       const specificity = Math.max(0, ...declaredIntentKeys(target.action, rule)
         .filter(key => ids.has(intentKeyId(key)))
-        .map(specificityFor))
+        .map(key => specificityFor(key, preferExtension)))
       const candidate = { app, rule, specificity, priority: rule.priority ?? 0 }
       if (!best || compareMatch(candidate, best) < 0) best = candidate
     }

@@ -11,6 +11,7 @@ import type { IntentPreferences } from '#layers/txunos-core/app/stores/intent'
 import type { Intent, IntentData, IntentRule } from '#layers/txunos-core/app/utils/intent'
 import DesktopIntentChooser from '#layers/txunos-core/app/components/desktop/DesktopIntentChooser.vue'
 import TextEditor from '#layers/txunos-text-editor/app/components/apps/TextEditor.vue'
+import SettingsDefaultApps from '#layers/txunos-settings/app/components/settings/SettingsDefaultApps.vue'
 import BrowserApp from '#layers/txunos-browser/app/components/apps/BrowserApp.vue'
 
 const storage = vi.hoisted(() => ({ preferences: undefined as IntentPreferences | undefined }))
@@ -135,6 +136,79 @@ describe('Intent app integration', () => {
     }
   })
 
+  it('creates an action-specific MIME category default from Settings, restores it and resets it', async () => {
+    desktop.apps = [
+      app('image-fixture', { actions: ['open', 'view', 'export'], kind: 'file', extensions: ['png'], mimeTypes: ['image/png'], window: 'new' })
+    ]
+    const windowId = desktop.openWindow(app('settings'))
+    const settings = await mountSuspended(SettingsDefaultApps, { props: { windowId } })
+    try {
+      await flushPromises()
+      expect(settings.get('[role="tab"][aria-selected="true"]').text()).toBe('Open')
+      const view = settings.findAll('[role="tab"]').find(tab => tab.text() === 'View')
+      expect(view).toBeDefined()
+      await view?.trigger('mousedown', { button: 0 })
+      await flushPromises()
+      expect(settings.get('[role="tab"][aria-selected="true"]').text()).toBe('View')
+      expect(settings.findAll('[role="tab"]').map(tab => tab.text())).toContain('export')
+      const category = settings.findAll('li').find(row => row.text().includes('image/*'))!
+      expect(category.text()).toContain('Automatic')
+      expect(settings.text()).toContain('image/png')
+      await category.get('button').trigger('click')
+      expect(broker.activeChoice?.label).toBe('View · image/*')
+      expect(broker.activeChoice?.candidates[0]?.specificity).toBe(0)
+      broker.finishChoice(broker.activeChoice!.id, { appId: 'image-fixture', always: true })
+      await flushPromises()
+      expect(storage.preferences?.defaults).toEqual([
+        { key: { action: 'view', kind: 'file', format: 'mime', value: 'image/*' }, appId: 'image-fixture' }
+      ])
+      const previousPinia = getActivePinia()
+      const pinia = createPinia()
+      try {
+        const restored = useIntentStore(pinia)
+        await restored.initialize()
+        expect(restored.preferences.defaults).toEqual(broker.preferences.defaults)
+      } finally {
+        disposePinia(pinia)
+        setActivePinia(previousPinia)
+      }
+      await category.get('button[aria-label="Reset"]').trigger('click')
+      await flushPromises()
+      expect(storage.preferences?.defaults).toEqual([])
+      expect(category.text()).toContain('Automatic')
+    } finally {
+      settings.unmount()
+    }
+  })
+
+  it('routes shared media formats by play MIME while retaining open and user defaults', async () => {
+    const openWindow = desktop.openWindow.bind(desktop)
+    vi.spyOn(desktop, 'openWindow').mockImplementation((meta, options, forceNew) => {
+      const id = openWindow(meta, options, forceNew)
+      broker.attach(id, () => {})
+      return id
+    })
+    for (const [ext, audio, video, ambiguous] of [
+      ['ogg', 'audio/ogg', 'video/ogg', 'application/ogg'],
+      ['webm', 'audio/webm', 'video/webm', 'application/octet-stream']
+    ] as const) {
+      const item = file('drive', `/sample.${ext}`)
+      for (const [action, mime, expected] of [
+        ['play', audio, 'music-player'], ['play', video, 'video-player'],
+        ['play', ambiguous, 'video-player'], ['play', undefined, 'video-player'],
+        ['open', audio, 'video-player']
+      ] as const) {
+        vi.mocked(filesystem.stat).mockImplementation(async ref => ({ ...ref, name: ref.path.slice(1), kind: 'file', mime }))
+        const result = await useIntent().dispatchIntent({ action, items: [item] })
+        expect(result.items[0]).toMatchObject({ status: 'delivered', appId: expected })
+      }
+      await broker.setDefaults([{ key: { action: 'play', kind: 'file', format: 'extension', value: ext }, appId: 'video-player' }])
+      vi.mocked(filesystem.stat).mockImplementation(async ref => ({ ...ref, name: ref.path.slice(1), kind: 'file', mime: audio }))
+      expect((await useIntent().dispatchIntent({ action: 'play', items: [item] })).items[0])
+        .toMatchObject({ status: 'delivered', appId: 'video-player' })
+    }
+  })
+
   it('uses current-desktop scope then restores the most recently focused receiver across desktops', async () => {
     const writer = app('writer', { actions: ['open'], kind: 'text', window: 'reuse' })
     desktop.apps = [writer]
@@ -194,11 +268,13 @@ describe('Intent app integration', () => {
       expect(frame.attributes('sandbox')).toBe('allow-scripts')
       expect(frame.attributes('srcdoc')).toContain('frame-src')
       expect(frame.attributes('srcdoc')).toContain('&lt;script&gt;')
+      expect(frame.attributes('srcdoc')?.indexOf('RTCPeerConnection')).toBeGreaterThan(-1)
+      expect(frame.attributes('srcdoc')?.indexOf('RTCPeerConnection')).toBeLessThan(frame.attributes('srcdoc')?.indexOf('document.title') ?? -1)
       expect(wrapper.get('iframe[src="https://example.com"]').attributes('sandbox')).toContain('allow-same-origin')
       await useIntent().dispatchIntent({ action: 'open', items: [{ kind: 'url', url: 'https://example.org/' }] })
       await flushPromises()
       expect(wrapper.find('iframe[srcdoc]').exists()).toBe(false)
-      expect(wrapper.find('iframe[src="https://example.org/"]').exists()).toBe(true)
+      expect(wrapper.get('iframe[src="https://example.org/"]').attributes('srcdoc')).toBeUndefined()
     } finally {
       wrapper.unmount()
     }

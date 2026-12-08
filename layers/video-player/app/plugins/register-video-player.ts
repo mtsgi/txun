@@ -1,3 +1,12 @@
+const extensions = ['mp4', 'm4v', 'ogv', 'mov', 'mkv']
+const sharedExtensions = ['ogg', 'webm']
+const mimeTypes = ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-matroska']
+const delivery = {
+  kind: 'file' as const,
+  window: 'new' as const,
+  priority: 10
+}
+
 export default defineNuxtPlugin(() => {
   const store = useDesktopStore()
 
@@ -12,13 +21,13 @@ export default defineNuxtPlugin(() => {
     defaultHeight: 560,
     category: 'media',
     intents: [
+      { ...delivery, actions: ['open'], extensions: [...extensions, ...sharedExtensions], mimeTypes },
+      { ...delivery, actions: ['play'], extensions, mimeTypes },
       {
-        actions: ['open', 'play'],
-        kind: 'file',
-        extensions: ['mp4', 'webm', 'ogg', 'm4v', 'ogv', 'mov', 'mkv'],
-        mimeTypes: ['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime', 'video/x-matroska'],
-        priority: 10,
-        window: 'new'
+        ...delivery,
+        actions: ['play'],
+        extensions: sharedExtensions,
+        extensionMimeTypes: ['video/*']
       }
     ]
   })

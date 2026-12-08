@@ -2,6 +2,13 @@
   "apps": {
     "settings": {
       "intent": {
+        "formatAll": "すべての形式",
+        "formatExtension": "拡張子",
+        "formatMime": "MIME タイプ",
+        "formatFilename": "ファイル名",
+        "formatKind": "データ種別",
+        "filterFormat": "形式で絞り込む",
+        "automatic": "自動",
         "title": "既定のアプリ",
         "reuseScope": "ウィンドウの再利用範囲",
         "currentDesktop": "現在の仮想デスクトップのみ",

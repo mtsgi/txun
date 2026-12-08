@@ -5,7 +5,7 @@ import type { AppMeta } from '../../layers/core/app/stores/desktop'
 import { IntentSourceClosed, useIntentStore } from '../../layers/core/app/stores/intent'
 import type { Intent, IntentRule } from '../../layers/core/app/utils/intent'
 import {
-  defaultIntentKey, intentKeys, preferredIntentCandidate, resolveIntentCandidates
+  defaultIntentKey, intentKeys, intentMimeCategory, preferredIntentCandidate, resolveIntentCandidates
 } from '../../layers/core/app/utils/intent'
 import { createLocalHtmlPreview } from '../../layers/browser/app/utils/local-html'
 
@@ -58,6 +58,47 @@ describe('Intent resolution', () => {
     expect(preferredIntentCandidate(candidates, keys, [])).toBeUndefined()
     expect(preferredIntentCandidate(candidates, keys, key ? [{ key, appId: 'viewer' }] : [])?.app.id).toBe('viewer')
     expect(defaultIntentKey(intentKeys('open', file('/unknown.FOO')), candidates, [])?.value).toBe('foo')
+  })
+
+  it('derives a category without declaring category support, and prioritizes more specific stored defaults', () => {
+    const keys = intentKeys('view', file('/photo.png', 'IMAGE/PNG'))
+    const byExtension = keys.find(key => key.format === 'extension')!
+    const exact = keys.find(key => key.value === 'image/png')!
+    const category = keys.find(key => key.value === 'image/*')!
+    expect(intentMimeCategory(exact)).toEqual(category)
+    expect(intentMimeCategory(category)).toBeUndefined()
+    const receivers = [
+      app('extension', { actions: ['view'], extensions: ['png'] }),
+      app('mime', { actions: ['view'], mimeTypes: ['image/png'] }),
+      app('category', { actions: ['view'], mimeTypes: ['image/webp'] })
+    ]
+    expect(resolveIntentCandidates(receivers, [category]).every(candidate => candidate.specificity === 0)).toBe(true)
+    const candidates = resolveIntentCandidates(receivers, keys)
+    const defaults = [{ key: category, appId: 'category' }, { key: exact, appId: 'mime' }, { key: byExtension, appId: 'extension' }]
+    expect(preferredIntentCandidate(candidates, keys, defaults)?.app.id).toBe('extension')
+    expect(preferredIntentCandidate(candidates, keys, defaults.slice(0, 2))?.app.id).toBe('mime')
+    expect(preferredIntentCandidate(candidates, keys, defaults.slice(0, 1))?.app.id).toBe('category')
+    expect(preferredIntentCandidate(candidates, keys, [{ key: { ...category, action: 'open' }, appId: 'category' }])?.app.id).toBe('extension')
+  })
+
+  it('uses MIME for an ambiguous extension only on opted-in rules', () => {
+    const extension = ['ogg']
+    const receivers = [
+      app('audio', { actions: ['play'], extensions: extension, extensionMimeTypes: ['audio/*'] }),
+      app('video', { actions: ['play'], extensions: extension, extensionMimeTypes: ['video/*'], priority: 10 }),
+      app('generic', { actions: ['play'], priority: 100 })
+    ]
+    for (const [mime, expected] of [
+      [' AUDIO/X-OGG; charset=UTF-8 ', 'audio'],
+      ['video/ogg', 'video'],
+      ['application/ogg', 'video'],
+      ['', 'video']
+    ] as const) {
+      const keys = intentKeys('play', file('/fixture.OGG', mime))
+      const candidates = resolveIntentCandidates(receivers, keys)
+      expect(preferredIntentCandidate(candidates, keys, [])?.app.id).toBe(expected)
+      expect(candidates.at(-1)?.app.id).toBe('generic')
+    }
   })
 
   it('accepts custom Actions and handles the universal MIME wildcard', () => {
@@ -130,4 +171,24 @@ it('puts a restrictive policy before the HTML in both preview documents', () => 
   expect(preview).toContain('&lt;script&gt;document.title=&quot;test&quot;&lt;/script&gt;')
   expect(preview).not.toContain('<script>')
   expect(preview).not.toContain('allow-same-origin')
+})
+
+it('locks the WebRTC entry points before running local file scripts', () => {
+  const preview = createLocalHtmlPreview('<script>sample()</script>')
+  const [, source] = /srcdoc="([^"]+)"/.exec(preview) ?? []
+  const document = source?.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"')
+  const scripts = [...(document ?? '').matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  expect(scripts).toHaveLength(2)
+  expect(scripts[1]?.[1]).toBe('sample()')
+  const previewWindow = {
+    RTCPeerConnection: vi.fn(),
+    webkitRTCPeerConnection: vi.fn(),
+    mozRTCPeerConnection: vi.fn()
+  }
+  const bootstrap = new Function('window', scripts[0]?.[1] ?? '')
+  bootstrap(previewWindow)
+  for (const name of Object.keys(previewWindow)) {
+    expect(Object.getOwnPropertyDescriptor(previewWindow, name))
+      .toMatchObject({ configurable: false, writable: false, value: undefined })
+  }
 })

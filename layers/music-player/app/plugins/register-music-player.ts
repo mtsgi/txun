@@ -1,3 +1,12 @@
+const extensions = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'opus']
+const sharedExtensions = ['ogg', 'webm']
+const mimeTypes = ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/opus', 'audio/webm']
+const delivery = {
+  kind: 'file' as const,
+  window: 'reuse' as const,
+  batch: true
+}
+
 export default defineNuxtPlugin(() => {
   const store = useDesktopStore()
 
@@ -12,13 +21,13 @@ export default defineNuxtPlugin(() => {
     defaultHeight: 560,
     category: 'media',
     intents: [
+      { ...delivery, actions: ['open'], extensions: [...extensions, ...sharedExtensions], mimeTypes },
+      { ...delivery, actions: ['play'], extensions, mimeTypes },
       {
-        actions: ['open', 'play'],
-        kind: 'file',
-        extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'webm'],
-        mimeTypes: ['audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg', 'audio/mp4', 'audio/aac', 'audio/flac', 'audio/opus', 'audio/webm'],
-        window: 'reuse',
-        batch: true
+        ...delivery,
+        actions: ['play'],
+        extensions: sharedExtensions,
+        extensionMimeTypes: ['audio/*']
       }
     ]
   })
