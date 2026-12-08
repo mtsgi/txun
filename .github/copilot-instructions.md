@@ -69,7 +69,7 @@ Nuxt 4 Layer は `app/` を srcDir として扱う。実装は以下に配置す
 - `useWindowManager` と `useVirtualDesktop` はストアのラッパーとして副作用を集約する。
 - `useWindowManager` は `setTheme` と `setLocale` を必ず公開する。
 - `store.windows` / `store.virtualDesktops` の配列インデックス参照は `undefined` ガードを必須とする。
-- `@pinia/nuxt` はレイヤーの `app/stores/` を自動スキャンしないため、`app/composables/stores.ts` で re-export する。
+- core のストアと型は `app/composables/stores.ts` で re-export し、`@pinia/nuxt` の 0.11 系と 1 系で同じ自動インポート名を提供する。ルートでは `pinia.storesDirs: []` を指定し、登録元を re-export に統一する。
 
 ## TypeScript 規約
 
