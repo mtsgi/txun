@@ -39,7 +39,7 @@ it('delivers an internal URL to the existing docs window and retains its content
     await request('txun://docs/api/filesystem#missing')
     await flushPromises()
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
-    expect(wrapper.get('#operations').exists()).toBe(true)
+    expect(wrapper.get('#operations').text()).toBe('Operations')
     desktop.apps = desktop.apps.filter(item => item.id !== app.id)
     expect((await request('txun://docs/api/filesystem')).status).toBe('no-candidate')
   } finally {
