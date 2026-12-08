@@ -77,6 +77,15 @@ export default defineNuxtConfig({
     }
   },
 
+  hooks: {
+    'nitro:init'(nitro) {
+      if (nitro.options.preset === 'github-pages') {
+        // Pages では / のプリレンダリングが index.html を生成する。
+        nitro.options.prerender.ignore.push(/^\/index\.html$/)
+      }
+    }
+  },
+
   eslint: {
     config: {
       stylistic: {
