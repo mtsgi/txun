@@ -1,0 +1,12 @@
+{
+  "name": "@txun/docs-engine",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "highlight.js": "^11.11.1",
+    "marked": "^17.0.6",
+    "minisearch": "^7.2.0",
+    "typescript": "~6.0.3",
+    "yaml": "^2.9.0"
+  }
+}

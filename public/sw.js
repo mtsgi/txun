@@ -98,3 +98,24 @@ self.addEventListener('fetch', (event) => {
     )))
   }
 })
+
+// Report readiness through the existing scope cache after the Docs app has
+// loaded its own display dependencies. Normal request and cache policy stays
+// the same for every client.
+self.addEventListener('message', (event) => {
+  const port = event.ports[0]
+  if (event.data?.type !== 'txun-docs:check-shell' || !port) return
+  const source = event.source?.url
+  const assets = event.data.assets
+  const prefix = new URL('_nuxt/', APP_ROOT).href
+  const valid = typeof source === 'string' && source.startsWith(APP_ROOT.href)
+    && Array.isArray(assets) && assets.length > 0 && assets.length <= 512
+    && assets.every(url => typeof url === 'string' && url.startsWith(prefix)
+      && /\.(js|css|woff2)$/.test(new URL(url).pathname))
+  event.waitUntil((async () => {
+    if (!valid || !await caches.has(CACHE_NAME)) return false
+    const cache = await caches.open(CACHE_NAME)
+    const keys = [APP_ROOT.href, ...assets]
+    return (await Promise.all(keys.map(key => cache.match(key)))).every(Boolean)
+  })().catch(() => false).then(ready => port.postMessage(ready)))
+})

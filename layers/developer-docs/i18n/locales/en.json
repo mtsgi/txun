@@ -1,0 +1,14 @@
+{
+  "apps": {
+    "developerDocs": {
+      "name": "Developer Docs",
+      "loading": "Downloading documentation",
+      "ready": "Ready to use offline",
+      "failed": "Offline preparation did not complete",
+      "retry": "Retry",
+      "invalid": "The documentation URL is invalid.",
+      "missingPage": "The requested page could not be found.",
+      "missingAnchor": "The requested heading could not be found."
+    }
+  }
+}

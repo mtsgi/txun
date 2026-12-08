@@ -226,7 +226,9 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     if (!action || !args.length) return t('apps.terminal.usage.intent')
     const items: IntentData[] = []
     for (const arg of args) {
-      if (/^https?:\/\//i.test(arg)) {
+      const scheme = /^([a-z][a-z\d+.-]*):\/\//i.exec(arg)?.[1]
+      const isMounted = scheme && fileSystem.mounts.value.some(mount => mount.id === scheme || mount.name === scheme)
+      if (scheme && (/^(https?|txun)$/i.test(scheme) || !isMounted)) {
         items.push({ kind: 'url', url: arg })
       } else {
         const ref = resolveTargetPath(arg)

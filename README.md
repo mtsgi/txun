@@ -10,6 +10,11 @@
 
 ![TxunOS](./public/banner.png)
 
+## 開発者ドキュメント
+
+TxunOS のランチャーから Developer Docs を起動できます。原本は [日本語](docs/ja/index.md) と [English](docs/en/index.md) で閲覧できます。
+ドキュメントの追加・検証と Cloudflare Pages の設定は [運用ガイド](docs/ja/guide/maintenance.md) を参照してください。
+
 ## 特徴
 
 - ドラッグ・リサイズ可能なウィンドウ（8 方向スナップゾーン）
