@@ -21,6 +21,8 @@ jobs:
       - run: npm run build -- --preset github_pages
         env:
           NUXT_APP_BASE_URL: /txun/
+      - name: Validate Pages index
+        run: node scripts/check-pages-index.mjs .output/public/index.html
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
