@@ -1,0 +1,14 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+@import "@docs-engine-runtime/styles.css";
+@source "../../../../../packages/docs-engine/viewer";
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+}

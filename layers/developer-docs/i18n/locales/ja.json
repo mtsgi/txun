@@ -1,0 +1,38 @@
+{
+  "apps": {
+    "developerDocs": {
+      "name": "開発者ドキュメント",
+      "searchButton": "検索...",
+      "searchTitle": "ドキュメント検索",
+      "toggleNav": "ナビゲーションを開閉",
+      "toggleToc": "ページ内目次を開閉",
+      "syncChecking": "ドキュメントを確認しています...",
+      "syncDownloading": "ドキュメントを取得しています",
+      "syncVerifyingRuntime": "オフライン再起動アセット（SW・JS/CSS）を確認しています...",
+      "syncUpdating": "ドキュメントを更新中",
+      "syncTitle": "Developer Docs の初回セットアップ",
+      "syncDescription": "全ページ（日本語・英語）、自動生成 API リファレンス、全文検索インデックスを一括取得します。",
+      "statusOfflineReady": "オフライン対応",
+      "statusOnlineOnly": "オンライン閲覧",
+      "statusViewingOffline": "オフライン閲覧中",
+      "statusUpdating": "更新中...",
+      "statusError": "取得失敗",
+      "offlineReadyDetail": "全ドキュメントデータおよび再起動に必要なアプリシェル・JS/CSS の保存を確認済みです。未閲覧ページと検索もオフラインで利用できます。",
+      "onlineOnlyNoSw": "このホスト環境では Service Worker が有効でないためオンライン閲覧モードで動作しています（オフライン再起動は非対応）。",
+      "updateFailedKeepExisting": "ドキュメントの更新取得に失敗したため、保存済みのバージョンを引き続き表示しています。",
+      "initialSyncFailedTitle": "ドキュメントの取得に失敗しました",
+      "initialSyncFailedDescription": "ネットワーク接続を確認して再試行してください。不完全なデータは保存されていません。",
+      "checkUpdates": "更新を確認",
+      "retry": "再試行",
+      "notFoundTitle": "ページが見つかりませんでした",
+      "notFoundDescription": "指定されたドキュメント ID「{pageId}」は存在しません。",
+      "backToHome": "はじめにへ戻る",
+      "invalidUrl": "Developer Docs で開けない URL です。",
+      "copiedToast": "コードをクリップボードにコピーしました",
+      "commitLabel": "コミット",
+      "hashLabel": "バンドルハッシュ",
+      "close": "閉じる",
+      "shellCheckFailed": "文書を閲覧できます。オフライン再起動に必要なシェルの保存確認が完了しませんでした。"
+    }
+  }
+}

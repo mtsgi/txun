@@ -1,0 +1,199 @@
+{
+  "groups": [
+    {
+      "id": "window-manager",
+      "title": {
+        "ja": "ウィンドウ管理・仮想デスクトップ",
+        "en": "Window Manager & Virtual Desktop"
+      },
+      "description": {
+        "ja": "ウィンドウのライフサイクル、仮想デスクトップ、アプリ登録、ショートカットおよび純粋な座標計算ユーティリティ。",
+        "en": "Window lifecycle, virtual desktops, app registration, OS shortcuts, and pure window geometry utilities."
+      },
+      "symbols": [
+        { "name": "useWindowManager", "kind": "composable", "file": "layers/core/app/composables/useWindowManager.ts" },
+        { "name": "useVirtualDesktop", "kind": "composable", "file": "layers/core/app/composables/useVirtualDesktop.ts" },
+        { "name": "useDesktopStore", "kind": "store", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "useShortcuts", "kind": "composable", "file": "layers/core/app/composables/useShortcuts.ts" },
+        { "name": "useLauncher", "kind": "composable", "file": "layers/core/app/composables/useLauncher.ts" },
+        { "name": "useSpotlight", "kind": "composable", "file": "layers/core/app/composables/useSpotlight.ts" },
+        { "name": "AppMeta", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "WindowState", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "VirtualDesktop", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "AppIconColor", "kind": "type", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "DesktopState", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "WindowBounds", "kind": "interface", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "TaskbarInsets", "kind": "type", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "SnapZone", "kind": "type", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "detectSnapZone", "kind": "function", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "applySnapZone", "kind": "function", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "clampPosition", "kind": "function", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "cascadePosition", "kind": "function", "file": "layers/core/app/utils/window-manager.ts" },
+        { "name": "ShortcutActionId", "kind": "type", "file": "layers/core/app/composables/useShortcuts.ts" },
+        { "name": "ShortcutDefinition", "kind": "interface", "file": "layers/core/app/composables/useShortcuts.ts" },
+        { "name": "toDefineShortcutKey", "kind": "function", "file": "layers/core/app/composables/useShortcuts.ts" }
+      ]
+    },
+    {
+      "id": "filesystem",
+      "title": {
+        "ja": "ファイルシステム・OPFS・FileRef",
+        "en": "File System, OPFS & FileRef"
+      },
+      "description": {
+        "ja": "OPFS 内蔵ドライブと外部マウントを透過的に扱う明示参照型ファイルシステム API、型定義、パスユーティリティ。",
+        "en": "Explicit-reference file system API unifying OPFS internal drives and external mounts, types, and path helpers."
+      },
+      "symbols": [
+        { "name": "useFileSystem", "kind": "composable", "file": "layers/core/app/composables/useFileSystem.ts" },
+        { "name": "useFileSystemStore", "kind": "store", "file": "layers/core/app/stores/filesystem.ts" },
+        { "name": "useFileFavorites", "kind": "composable", "file": "layers/core/app/composables/useFileFavorites.ts" },
+        { "name": "sameFileRef", "kind": "function", "file": "layers/core/app/composables/useFileFavorites.ts" },
+        { "name": "useDriveManagement", "kind": "composable", "file": "layers/core/app/composables/useDriveManagement.ts" },
+        { "name": "useFileSystemMessages", "kind": "composable", "file": "layers/core/app/composables/useDriveManagement.ts" },
+        { "name": "DEFAULT_MOUNT_ID", "kind": "constant", "file": "layers/core/app/utils/filesystem-storage.ts" },
+        { "name": "FileRef", "kind": "interface", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "FileSystemMount", "kind": "interface", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "FileSystemEntry", "kind": "interface", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "FileSystemChange", "kind": "type", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "FileSystemErrorCode", "kind": "type", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "FileTransferOptions", "kind": "interface", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "StoragePersistence", "kind": "type", "file": "layers/core/app/stores/filesystem.ts" },
+        { "name": "DesktopFileSystemError", "kind": "class", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "mapFileSystemError", "kind": "function", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "normalizeFsPath", "kind": "function", "file": "layers/core/app/utils/filesystem-path.ts" },
+        { "name": "joinFsPath", "kind": "function", "file": "layers/core/app/utils/filesystem-path.ts" },
+        { "name": "resolveFsPath", "kind": "function", "file": "layers/core/app/utils/filesystem-path.ts" },
+        { "name": "dirnameFsPath", "kind": "function", "file": "layers/core/app/utils/filesystem-path.ts" },
+        { "name": "basenameFsPath", "kind": "function", "file": "layers/core/app/utils/filesystem-path.ts" },
+        { "name": "isValidFsEntryName", "kind": "function", "file": "layers/core/app/utils/filesystem-path.ts" }
+      ]
+    },
+    {
+      "id": "intent",
+      "title": {
+        "ja": "Intent システム",
+        "en": "Intent System"
+      },
+      "description": {
+        "ja": "ファイル・フォルダ・テキスト・URL（カスタムスキーム含む）の関連付け、候補解決、ウィンドウ配送 API。",
+        "en": "App-to-app association, candidate resolution, and window delivery APIs for files, directories, text, and URLs (including custom schemes)."
+      },
+      "symbols": [
+        { "name": "useIntent", "kind": "composable", "file": "layers/core/app/composables/useIntent.ts" },
+        { "name": "useAppIntent", "kind": "composable", "file": "layers/core/app/composables/useAppIntent.ts" },
+        { "name": "useIntentStore", "kind": "store", "file": "layers/core/app/stores/intent.ts" },
+        { "name": "IntentAction", "kind": "type", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentData", "kind": "type", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "Intent", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentUrlCondition", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentRule", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentKey", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentDefault", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentCandidate", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentDispatchOptions", "kind": "interface", "file": "layers/core/app/composables/useIntent.ts" },
+        { "name": "IntentDispatchResult", "kind": "interface", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "IntentReceiver", "kind": "type", "file": "layers/core/app/stores/intent.ts" },
+        { "name": "IntentReuseScope", "kind": "type", "file": "layers/core/app/stores/intent.ts" },
+        { "name": "IntentSourceClosed", "kind": "class", "file": "layers/core/app/stores/intent.ts" },
+        { "name": "intentKeys", "kind": "function", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "declaredIntentKeys", "kind": "function", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "matchingIntentKeys", "kind": "function", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "resolveIntentCandidates", "kind": "function", "file": "layers/core/app/utils/intent.ts" },
+        { "name": "preferredIntentCandidate", "kind": "function", "file": "layers/core/app/utils/intent.ts" }
+      ]
+    },
+    {
+      "id": "dialogs",
+      "title": {
+        "ja": "ダイアログ",
+        "en": "Dialogs"
+      },
+      "description": {
+        "ja": "ウィンドウ単位の確認・入力・通知ダイアログおよび共通ファイル選択・保存ダイアログ API。",
+        "en": "Window-scoped confirm, prompt, and alert dialogs plus the shared file picker and save dialog APIs."
+      },
+      "symbols": [
+        { "name": "useWindowDialog", "kind": "composable", "file": "layers/core/app/composables/useWindowDialog.ts" },
+        { "name": "useWindowDialogStore", "kind": "store", "file": "layers/core/app/stores/window-dialog.ts" },
+        { "name": "WindowDialogApi", "kind": "interface", "file": "layers/core/app/composables/useWindowDialog.ts" },
+        { "name": "WindowDialogOptions", "kind": "interface", "file": "layers/core/app/stores/window-dialog.ts" },
+        { "name": "WindowConfirmOptions", "kind": "interface", "file": "layers/core/app/stores/window-dialog.ts" },
+        { "name": "WindowPromptOptions", "kind": "interface", "file": "layers/core/app/stores/window-dialog.ts" },
+        { "name": "useFileDialog", "kind": "composable", "file": "layers/core/app/composables/useFileDialog.ts" },
+        { "name": "useFileDialogStore", "kind": "store", "file": "layers/core/app/stores/file-dialog.ts" },
+        { "name": "FileDialogOptions", "kind": "interface", "file": "layers/core/app/stores/file-dialog.ts" },
+        { "name": "FileDialogResult", "kind": "interface", "file": "layers/core/app/stores/file-dialog.ts" }
+      ]
+    },
+    {
+      "id": "notifications-clipboard",
+      "title": {
+        "ja": "通知・クリップボード",
+        "en": "Notifications & Clipboard"
+      },
+      "description": {
+        "ja": "デスクトップトースト通知、クリップボード履歴ストア、ネイティブ同期、入力要素への貼り付けユーティリティ。",
+        "en": "Desktop toast notifications, clipboard history store, native clipboard sync, and active input insertion utilities."
+      },
+      "symbols": [
+        { "name": "useDesktopNotification", "kind": "composable", "file": "layers/core/app/composables/useDesktopNotification.ts" },
+        { "name": "DesktopNotificationEvent", "kind": "interface", "file": "layers/core/app/composables/useDesktopNotification.ts" },
+        { "name": "useClipboard", "kind": "composable", "file": "layers/core/app/composables/useClipboard.ts" },
+        { "name": "useClipboardStore", "kind": "store", "file": "layers/core/app/stores/clipboard.ts" },
+        { "name": "insertTextToActiveElement", "kind": "function", "file": "layers/core/app/composables/useClipboard.ts" },
+        { "name": "ClipboardType", "kind": "type", "file": "layers/core/app/stores/clipboard.ts" },
+        { "name": "ClipboardEntry", "kind": "interface", "file": "layers/core/app/stores/clipboard.ts" },
+        { "name": "ClipboardEntryMetadata", "kind": "interface", "file": "layers/core/app/stores/clipboard.ts" },
+        { "name": "ClipboardState", "kind": "interface", "file": "layers/core/app/stores/clipboard.ts" }
+      ]
+    },
+    {
+      "id": "devices-storage",
+      "title": {
+        "ja": "デバイス・状態保存",
+        "en": "Devices & State Persistence"
+      },
+      "description": {
+        "ja": "IndexedDB 永続化ストレージ、Bluetooth/HID/Serial/Gamepad・カメラデバイスストア、PWA インストール連携。",
+        "en": "IndexedDB persistence storage, Bluetooth/HID/Serial/Gamepad and camera device stores, and PWA install integration."
+      },
+      "symbols": [
+        { "name": "useDesktopStorage", "kind": "composable", "file": "layers/core/app/composables/useDesktopStorage.ts" },
+        { "name": "useDeviceStore", "kind": "store", "file": "layers/core/app/stores/device.ts" },
+        { "name": "BluetoothDeviceMeta", "kind": "interface", "file": "layers/core/app/stores/device.ts" },
+        { "name": "HidDeviceMeta", "kind": "interface", "file": "layers/core/app/stores/device.ts" },
+        { "name": "SerialPortMeta", "kind": "interface", "file": "layers/core/app/stores/device.ts" },
+        { "name": "GamepadState", "kind": "interface", "file": "layers/core/app/stores/device.ts" },
+        { "name": "DeviceState", "kind": "interface", "file": "layers/core/app/stores/device.ts" },
+        { "name": "useCameraStore", "kind": "store", "file": "layers/core/app/stores/camera.ts" },
+        { "name": "CameraDevice", "kind": "interface", "file": "layers/core/app/stores/camera.ts" },
+        { "name": "CameraSettings", "kind": "interface", "file": "layers/core/app/stores/camera.ts" },
+        { "name": "checkImageCaptureSupport", "kind": "function", "file": "layers/core/app/stores/camera.ts" },
+        { "name": "usePwaInstall", "kind": "composable", "file": "layers/core/app/composables/usePwaInstall.ts" }
+      ]
+    },
+    {
+      "id": "components",
+      "title": {
+        "ja": "共通 Vue コンポーネント",
+        "en": "Shared Vue Components"
+      },
+      "description": {
+        "ja": "@txun/core が提供するデスクトップシェル、ウィンドウ枠、共通ダイアログ・Intent 選択モーダルコンポーネント。",
+        "en": "Desktop shell, window frame, shared dialog, and intent chooser Vue components provided by @txun/core."
+      },
+      "symbols": [
+        { "name": "DesktopShell", "kind": "component", "file": "layers/core/app/components/desktop/DesktopShell.vue" },
+        { "name": "DesktopAppWindow", "kind": "component", "file": "layers/core/app/components/desktop/AppWindow.vue" },
+        { "name": "DesktopWindowDialog", "kind": "component", "file": "layers/core/app/components/desktop/DesktopWindowDialog.vue" },
+        { "name": "DesktopFileDialog", "kind": "component", "file": "layers/core/app/components/desktop/DesktopFileDialog.vue" },
+        { "name": "DesktopIntentChooser", "kind": "component", "file": "layers/core/app/components/desktop/DesktopIntentChooser.vue" },
+        { "name": "DesktopClipboardHistory", "kind": "component", "file": "layers/core/app/components/desktop/DesktopClipboardHistory.vue" },
+        { "name": "DesktopEditableContextMenu", "kind": "component", "file": "layers/core/app/components/desktop/DesktopEditableContextMenu.vue" },
+        { "name": "DesktopTaskBar", "kind": "component", "file": "layers/core/app/components/desktop/TaskBar.vue" },
+        { "name": "DesktopAppLauncher", "kind": "component", "file": "layers/core/app/components/desktop/AppLauncher.vue" }
+      ]
+    }
+  ]
+}

@@ -34,3 +34,12 @@ jobs:
 
       - name: Nuxt integration tests
         run: npm run test:nuxt -- --run
+
+      - name: Verify Developer Docs
+        run: npm run docs:verify
+
+      - name: Generate and verify static Docs site
+        run: npm run docs:build && npm run docs:verify:site
+
+      - name: Typecheck the standalone Docs site
+        run: npm exec --workspace @txun/docs-site -- nuxt typecheck

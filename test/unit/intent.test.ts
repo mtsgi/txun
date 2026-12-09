@@ -101,6 +101,26 @@ describe('Intent resolution', () => {
     }
   })
 
+  it('matches URL requirements by scheme, host and path while preserving web defaults', () => {
+    const browser = app('browser', { kind: 'url' })
+    const docs = app('docs', { kind: 'url', urls: [{ scheme: 'TXUN:', host: 'Docs' }] })
+    const namespaced = app('api', { kind: 'url', urls: [{ scheme: 'txun', host: 'docs', pathPrefix: '/api' }] })
+    const receivers = [browser, docs, namespaced]
+    const url = (value: string) => intentKeys('open', { kind: 'url', url: value })
+    const saved = [{ key: { action: 'open', kind: 'url', format: 'kind', value: '' } as const, appId: 'browser' }]
+    const api = url('txun://DOCS/api/filesystem#operations')
+    const candidates = resolveIntentCandidates(receivers, api)
+    expect(candidates.map(item => item.app.id)).toEqual(['api', 'docs'])
+    expect(preferredIntentCandidate(candidates, api, saved)?.app.id).toBe('api')
+    expect(defaultIntentKey(api, candidates, [])?.value).toBe('txun://docs/api')
+    expect(resolveIntentCandidates(receivers, url('txun://docs/apix'))).toMatchObject([{ app: { id: 'docs' } }])
+    expect(resolveIntentCandidates(receivers, url('txun://other/api'))).toEqual([])
+    expect(resolveIntentCandidates(receivers, url('broken URL'))).toEqual([])
+    const web = url('https://example.test/api')
+    expect(preferredIntentCandidate(resolveIntentCandidates(receivers, web), web, saved)?.app.id).toBe('browser')
+    expect(resolveIntentCandidates([browser], api)).toEqual([])
+  })
+
   it('accepts custom Actions and handles the universal MIME wildcard', () => {
     const keys = intentKeys('export', file('/unknown', 'application/octet-stream'))
     const candidates = resolveIntentCandidates([app('exporter', { actions: ['export'], mimeTypes: ['*/*'] })], keys)

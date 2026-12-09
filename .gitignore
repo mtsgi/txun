@@ -25,3 +25,6 @@ logs
 
 # Test coverage
 coverage/
+
+# Developer Docs build outputs
+/layers/developer-docs/generated/

@@ -24,13 +24,16 @@
     "layers/whiteboard",
     "layers/screen-time",
     "layers/clipboard",
-    "layers/git-viewer"
+    "layers/git-viewer",
+    "layers/developer-docs",
+    "packages/docs-engine",
+    "sites/docs"
   ],
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
     "preview": "nuxt preview",
-    "postinstall": "nuxt prepare",
+    "postinstall": "nuxt prepare && npm run docs:generate",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "nuxt typecheck",
@@ -39,9 +42,16 @@
     "test:coverage": "vitest --coverage",
     "test:unit": "vitest --project unit",
     "test:nuxt": "vitest --project nuxt",
-    "pack:workspaces": "npm pack --workspaces --dry-run",
+    "pack:workspaces": "node scripts/pack-workspaces.mjs",
     "publish:workspaces": "node scripts/publish-workspaces.mjs",
-    "publish:workspaces:dry-run": "NPM_PUBLISH_DRY_RUN=true node scripts/publish-workspaces.mjs"
+    "publish:workspaces:dry-run": "NPM_PUBLISH_DRY_RUN=true node scripts/publish-workspaces.mjs",
+    "prebuild": "npm run docs:generate",
+    "predev": "npm run docs:generate",
+    "prepack:workspaces": "npm run docs:generate",
+    "docs:generate": "node packages/docs-engine/generate.mjs",
+    "docs:verify": "node packages/docs-engine/generate.mjs --check && vue-tsc --noEmit -p docs/examples/tsconfig.json",
+    "docs:build": "npm run docs:generate && npm run generate --workspace @txun/docs-site",
+    "docs:verify:site": "node packages/docs-engine/verify-site.mjs"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.161",

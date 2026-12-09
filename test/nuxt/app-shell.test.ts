@@ -16,6 +16,7 @@ describe('Nuxt integration smoke', () => {
       'clipboard',
       'clock',
       'dev-tools',
+      'developer-docs',
       'file-manager',
       'git-viewer',
       'image-viewer',

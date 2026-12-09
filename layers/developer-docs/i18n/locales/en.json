@@ -1,0 +1,38 @@
+{
+  "apps": {
+    "developerDocs": {
+      "name": "Developer Docs",
+      "searchButton": "Search...",
+      "searchTitle": "Search Documentation",
+      "toggleNav": "Toggle navigation",
+      "toggleToc": "Toggle table of contents",
+      "syncChecking": "Checking documentation bundle...",
+      "syncDownloading": "Downloading documentation",
+      "syncVerifyingRuntime": "Verifying offline restart assets (SW & JS/CSS)...",
+      "syncUpdating": "Updating documentation",
+      "syncTitle": "Setting up Developer Docs",
+      "syncDescription": "Downloading all pages (Japanese & English), auto-generated API reference data, and full-text search indexes.",
+      "statusOfflineReady": "Offline ready",
+      "statusOnlineOnly": "Online mode",
+      "statusViewingOffline": "Viewing offline",
+      "statusUpdating": "Updating...",
+      "statusError": "Sync failed",
+      "offlineReadyDetail": "All documentation bundles plus the app shell and JS/CSS assets required for offline restart are verified in cache. Unvisited pages and search work offline.",
+      "onlineOnlyNoSw": "Running in online mode because no active Service Worker is registered in this host (offline restart is unavailable).",
+      "updateFailedKeepExisting": "Documentation update failed. Continuing with the previously committed version.",
+      "initialSyncFailedTitle": "Failed to download documentation",
+      "initialSyncFailedDescription": "Check your network connection and retry. No incomplete data was committed.",
+      "checkUpdates": "Check for updates",
+      "retry": "Retry",
+      "notFoundTitle": "Page not found",
+      "notFoundDescription": "The requested documentation page “{pageId}” does not exist.",
+      "backToHome": "Back to Getting Started",
+      "invalidUrl": "Unsupported URL for Developer Docs.",
+      "copiedToast": "Copied code to clipboard",
+      "commitLabel": "Commit",
+      "hashLabel": "Bundle hash",
+      "close": "Close",
+      "shellCheckFailed": "Documentation is available. The shell assets needed for an offline restart could not be verified."
+    }
+  }
+}
