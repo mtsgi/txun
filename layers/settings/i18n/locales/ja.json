@@ -6,6 +6,7 @@
         "formatExtension": "拡張子",
         "formatMime": "MIME タイプ",
         "formatFilename": "ファイル名",
+        "formatUrl": "URL パターン",
         "formatKind": "データ種別",
         "filterFormat": "形式で絞り込む",
         "automatic": "自動",

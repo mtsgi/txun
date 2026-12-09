@@ -1,0 +1,4 @@
+# Allow generated developer-docs data and synced runtime to be packed in npm tarballs
+# even though root .gitignore ignores them in git.
+*.log
+.DS_Store

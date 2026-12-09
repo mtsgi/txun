@@ -23,7 +23,8 @@ export default defineNuxtConfig({
     'layers/whiteboard',
     'layers/screen-time',
     'layers/git-viewer',
-    'layers/clipboard'
+    'layers/clipboard',
+    'layers/developer-docs'
   ],
 
   modules: [

@@ -226,7 +226,7 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     if (!action || !args.length) return t('apps.terminal.usage.intent')
     const items: IntentData[] = []
     for (const arg of args) {
-      if (/^https?:\/\//i.test(arg)) {
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(arg)) {
         items.push({ kind: 'url', url: arg })
       } else {
         const ref = resolveTargetPath(arg)

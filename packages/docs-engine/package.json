@@ -1,0 +1,29 @@
+{
+  "name": "@txun/docs-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./runtime": "./src/runtime/index.ts",
+    "./types": "./src/runtime/types.ts",
+    "./search": "./src/runtime/search.ts",
+    "./url": "./src/runtime/url.ts",
+    "./offline-sync": "./src/runtime/offline-sync.ts",
+    "./styles.css": "./src/runtime/styles.css",
+    "./components/*": "./src/runtime/components/*.vue",
+    "./build": "./src/build/builder.ts",
+    "./validate": "./src/build/validator.ts"
+  },
+  "scripts": {
+    "build": "node ./bin/build.mjs",
+    "check": "node ./bin/check.mjs"
+  },
+  "dependencies": {
+    "markdown-it": "^14.1.0",
+    "shiki": "^3.4.0",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.1.2"
+  }
+}

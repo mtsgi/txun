@@ -27,6 +27,7 @@ const formats = computed(() => [
   { value: 'extension' as const, label: t('apps.settings.intent.formatExtension') },
   { value: 'mime' as const, label: t('apps.settings.intent.formatMime') },
   { value: 'filename' as const, label: t('apps.settings.intent.formatFilename') },
+  { value: 'url' as const, label: t('apps.settings.intent.formatUrl') },
   { value: 'kind' as const, label: t('apps.settings.intent.formatKind') }
 ])
 

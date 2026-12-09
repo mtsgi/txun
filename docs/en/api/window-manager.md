@@ -1,0 +1,32 @@
+---
+id: api/window-manager
+title: Window Manager & Virtual Desktop
+description: API reference for useWindowManager, useVirtualDesktop, useDesktopStore, useShortcuts, and pure window geometry utilities.
+section: api
+order: 2
+apiGroup: window-manager
+keywords:
+  - useWindowManager
+  - useVirtualDesktop
+  - useDesktopStore
+  - useShortcuts
+  - detectSnapZone
+  - AppMeta
+  - WindowState
+---
+
+<a id="window-manager-composable"></a>
+## Window Manager Composable
+
+Prefer `useWindowManager()` when opening/closing windows or toggling theme and locale from apps, as it keeps Pinia state synchronized with Nuxt UI color mode and `@nuxtjs/i18n`.
+
+<a id="desktop-store"></a>
+## `useDesktopStore` & App Registration
+
+Independent app layers register themselves during startup by calling `useDesktopStore().registerApp(meta)`. Ensure `AppMeta.component` matches the globally auto-imported component name (e.g., `AppsMyApp`).
+
+<a id="virtual-desktops-and-geometry"></a>
+## Virtual Desktops & Pure Geometry Utilities
+
+- Use `useVirtualDesktop()` to manage workspaces and toggle Overview (Mission Control).
+- `detectSnapZone`, `applySnapZone`, `clampPosition`, and `cascadePosition` are Vue/Nuxt-free pure functions that respect four-edge `TaskbarInsets`.

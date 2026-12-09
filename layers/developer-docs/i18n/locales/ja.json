@@ -1,0 +1,40 @@
+{
+  "apps": {
+    "developerDocs": {
+      "name": "開発者ドキュメント",
+      "searchButton": "検索...",
+      "searchTitle": "ドキュメント検索",
+      "toggleNav": "ナビゲーションを開閉",
+      "toggleToc": "ページ内目次を開閉",
+      "syncChecking": "ドキュメントを確認しています...",
+      "syncDownloading": "ドキュメントを取得しています ({completed} / {total})",
+      "syncVerifyingRuntime": "オフライン再起動アセット（SW・JS/CSS）を確認しています...",
+      "syncUpdating": "ドキュメントを更新中 ({completed} / {total})",
+      "syncTitle": "Developer Docs の初回セットアップ",
+      "syncDescription": "全ページ（日本語・英語）、自動生成 API リファレンス、全文検索インデックスを一括取得します。",
+      "statusOfflineReady": "オフライン対応",
+      "statusOnlineOnly": "オンライン閲覧",
+      "statusViewingOffline": "オフライン閲覧中",
+      "statusUpdating": "更新中...",
+      "statusError": "取得失敗",
+      "offlineReadyDetail": "全ドキュメントデータおよび再起動に必要なアプリシェル・JS/CSS の保存を確認済みです。未閲覧ページと検索もオフラインで利用できます。",
+      "onlineOnlyNoSw": "このホスト環境では Service Worker が有効でないためオンライン閲覧モードで動作しています（オフライン再起動は非対応）。",
+      "onlineOnlyUnverified": "ドキュメントデータは取得済みですが、再起動用アセット（JS/CSS）のキャッシュ保存を確認できなかったためオンラインモードとして表示しています。",
+      "onlineOnlyNoCache": "このブラウザ環境では Cache Storage が利用できないためオンライン閲覧モードで動作しています。",
+      "updateFailedKeepExisting": "ドキュメントの更新取得に失敗したため、保存済みのバージョンを引き続き表示しています。",
+      "initialSyncFailedTitle": "ドキュメントの取得に失敗しました",
+      "initialSyncFailedDescription": "ネットワーク接続を確認して再試行してください。不完全なデータは保存されていません。",
+      "checkUpdates": "更新を確認",
+      "retry": "再試行",
+      "notFoundTitle": "ページが見つかりませんでした",
+      "notFoundDescription": "指定されたドキュメント ID「{pageId}」は存在しません。",
+      "backToHome": "はじめにへ戻る",
+      "invalidUrl": "Developer Docs で開けない URL です。",
+      "copiedToast": "コードをクリップボードにコピーしました",
+      "versionLabel": "バージョン",
+      "commitLabel": "コミット",
+      "hashLabel": "バンドルハッシュ",
+      "close": "閉じる"
+    }
+  }
+}

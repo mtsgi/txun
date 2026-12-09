@@ -1,0 +1,314 @@
+{
+  "window-manager.useWindowManager": {
+    "summary": "ウィンドウの開閉・フォーカス・最大化操作と、テーマ（useColorMode）および表示言語（useI18n）の同期をまとめて提供するコンポーザブル。"
+  },
+  "window-manager.useVirtualDesktop": {
+    "summary": "仮想デスクトップの追加・削除・切替・ウィンドウ移動および Overview（Mission Control）の開閉を制御するコンポーザブル。"
+  },
+  "window-manager.useDesktopStore": {
+    "summary": "TxunOS 全体の単一状態ソースとなる Pinia ストア。登録済みアプリ、ウィンドウ、仮想デスクトップ、外観・タスクバー・ショートカット設定を管理する。"
+  },
+  "window-manager.useShortcuts": {
+    "summary": "OS シェル全体のキーボードショートカット定義、カスタム割当、Nuxt UI defineShortcuts 用キー変換を提供するコンポーザブル。"
+  },
+  "window-manager.useLauncher": {
+    "summary": "スタートメニュー / アプリランチャーの開閉状態、検索、フォルダー操作を提供するコンポーザブル。"
+  },
+  "window-manager.useSpotlight": {
+    "summary": "アプリと開いているウィンドウを横断検索して即座に起動・フォーカスするスポットライト検索コンポーザブル。"
+  },
+  "window-manager.AppMeta": {
+    "summary": "useDesktopStore().registerApp() へ渡すアプリ登録メタデータ。ID、i18n キー、アイコン、コンポーネント名、初期サイズ、Intent 受信ルールを宣言する。"
+  },
+  "window-manager.WindowState": {
+    "summary": "開いている 1 つのウィンドウの座標・サイズ・zIndex・最小化/最大化状態・所属仮想デスクトップ・起動引数を表す型。"
+  },
+  "window-manager.VirtualDesktop": {
+    "summary": "仮想デスクトップ 1 面分の ID と表示名を表すインターフェース。"
+  },
+  "window-manager.AppIconColor": {
+    "summary": "アプリアイコン背景およびタスクバーボタンに指定できる Tailwind カラー名のユニオン型。"
+  },
+  "window-manager.DesktopState": {
+    "summary": "useDesktopStore が保持するデスクトップ全体の状態ツリー定義。"
+  },
+  "window-manager.WindowBounds": {
+    "summary": "ウィンドウの左上座標（x, y）と寸法（width, height）を表す純粋データ型。"
+  },
+  "window-manager.TaskbarInsets": {
+    "summary": "タスクバーが占有する四辺のインセット（px）。上下左右どの配置でも有効作業領域を算出するために使用する。"
+  },
+  "window-manager.SnapZone": {
+    "summary": "ウィンドウドラッグ時に画面端で検出される 6 方向スナップおよび最大化ゾーンの識別子。"
+  },
+  "window-manager.detectSnapZone": {
+    "summary": "カーソル座標と画面サイズから、スナップ先ゾーンまたは null を返す純粋関数。"
+  },
+  "window-manager.applySnapZone": {
+    "summary": "指定したスナップゾーンとタスクバーインセットに基づき、適用後のウィンドウ境界を計算して返す純粋関数。"
+  },
+  "window-manager.clampPosition": {
+    "summary": "ウィンドウが画面外へ完全にはみ出さないよう最小表示幅を保って座標を補正する純粋関数。"
+  },
+  "window-manager.cascadePosition": {
+    "summary": "同アプリの既存ウィンドウ数に応じて新規ウィンドウの初期配置座標をずらして算出する純粋関数。"
+  },
+  "window-manager.ShortcutActionId": {
+    "summary": "OS シェルでカスタマイズ可能なショートカットアクション ID のユニオン型。"
+  },
+  "window-manager.ShortcutDefinition": {
+    "summary": "ショートカットアクションの識別子、カテゴリ、i18n ラベルキー、既定キー配列を定義するインターフェース。"
+  },
+  "window-manager.toDefineShortcutKey": {
+    "summary": "TxunOS 内部のショートカット文字列を Nuxt UI の defineShortcuts 記法へ変換する純粋関数。"
+  },
+  "filesystem.useFileSystem": {
+    "summary": "OPFS 内蔵ドライブと外部マウントを統一的に操作する明示参照（FileRef）型ファイルシステムコンポーザブル。"
+  },
+  "filesystem.useFileSystemStore": {
+    "summary": "ドライブマウントの復元・永続化・直列化ロック（Web Locks）・変更通知イベントを管理する Pinia ストア。"
+  },
+  "filesystem.useFileFavorites": {
+    "summary": "ファイルマネージャーやファイルダイアログで共有するお気に入りフォルダ一覧の読み書きを行うコンポーザブル。"
+  },
+  "filesystem.sameFileRef": {
+    "summary": "2 つの FileRef が同一ドライブ・同一正規化パスを指すかを比較するユーティリティ関数。"
+  },
+  "filesystem.useDriveManagement": {
+    "summary": "確認・入力ダイアログ付きで内蔵ドライブ作成・改名・削除・外部マウント追加/解除を行う UI 向けコンポーザブル。"
+  },
+  "filesystem.useFileSystemMessages": {
+    "summary": "DesktopFileSystemError やエラーコードを現在の表示言語のメッセージへ変換するコンポーザブル。"
+  },
+  "filesystem.DEFAULT_MOUNT_ID": {
+    "summary": "TxunOS 標準の OPFS 内蔵ドライブを表す固定マウント ID 定数。"
+  },
+  "filesystem.FileRef": {
+    "summary": "ドライブ ID（mountId）とドライブ内絶対パス（path）の組み合わせでファイルまたはフォルダを一意に指す参照型。"
+  },
+  "filesystem.FileSystemMount": {
+    "summary": "内蔵（OPFS）または外部（File System Access API）マウントのメタデータと権限・利用可能状態。"
+  },
+  "filesystem.FileSystemEntry": {
+    "summary": "ディレクトリ一覧や stat 結果として返されるファイル・フォルダのエントリ情報。"
+  },
+  "filesystem.FileSystemChange": {
+    "summary": "subscribe() で購読できるファイル作成・更新・削除・移動・改名およびドライブ変更イベントのユニオン型。"
+  },
+  "filesystem.FileSystemErrorCode": {
+    "summary": "ファイルシステム操作で判別可能なエラーコード一覧。"
+  },
+  "filesystem.FileTransferOptions": {
+    "summary": "コピー・移動時の上書きポリシー、AbortSignal による中断、進捗コールバックを指定するオプション。"
+  },
+  "filesystem.StoragePersistence": {
+    "summary": "navigator.storage.persisted() に基づくブラウザ永続化ストレージの状態。"
+  },
+  "filesystem.DesktopFileSystemError": {
+    "summary": "操作エラーコードと対象パスを保持する TxunOS ファイルシステム共通エラークラス。"
+  },
+  "filesystem.mapFileSystemError": {
+    "summary": "DOMException 等のブラウザ例外を DesktopFileSystemError へ正規化する関数。"
+  },
+  "filesystem.normalizeFsPath": {
+    "summary": "バックスラッシュ・相対セグメント（. / ..）・重複スラッシュを解決し、先頭 `/` の絶対パスへ正規化する。"
+  },
+  "filesystem.joinFsPath": {
+    "summary": "ベースパスと複数セグメントを結合して正規化済み絶対パスを返す。"
+  },
+  "filesystem.resolveFsPath": {
+    "summary": "現在の作業ディレクトリ（cwd）を基準に相対または絶対パスを解決する。"
+  },
+  "filesystem.dirnameFsPath": {
+    "summary": "絶対パスの親ディレクトリパスを返す。"
+  },
+  "filesystem.basenameFsPath": {
+    "summary": "絶対パスの末尾エントリ名（ファイル名・フォルダ名）を返す。"
+  },
+  "filesystem.isValidFsEntryName": {
+    "summary": "単一ファイル名・フォルダ名がパス区切りや制御文字を含まない有効な名前か判定する。"
+  },
+  "intent.useIntent": {
+    "summary": "ファイル・フォルダ・テキスト・URL に対する候補アプリ解決、選択ダイアログ起動、ウィンドウ配送を行うコンポーザブル。"
+  },
+  "intent.useAppIntent": {
+    "summary": "アプリコンポーネントのセットアップ内で呼び出し、自ウィンドウ宛ての Intent を安全に受信・キャンセル連動するコンポーザブル。"
+  },
+  "intent.useIntentStore": {
+    "summary": "既定アプリ設定の永続化、ウィンドウ再利用範囲、選択要求キュー、ウィンドウ別受信キュー（Inbox）を管理する Pinia ストア。"
+  },
+  "intent.IntentAction": {
+    "summary": "標準 Action（open / view / edit / play）およびレイヤー独自のカスタム Action を表す型。"
+  },
+  "intent.IntentData": {
+    "summary": "アプリ間で受け渡す対象データ（file / directory / text / url）の判別可能ユニオン型。"
+  },
+  "intent.Intent": {
+    "summary": "単一 Action と入力順の複数対象アイテムを束ねた Intent ペイロード。"
+  },
+  "intent.IntentUrlPattern": {
+    "summary": "URL 種別の Intent に対する汎用照合条件。必須の scheme に加え、任意の host・pathPrefix で絞り込める。"
+  },
+  "intent.IntentRule": {
+    "summary": "AppMeta.intents に宣言するアプリ受信能力。ファイル名・拡張子・MIME・URL パターン、優先度、ウィンドウ再利用方針を定義する。"
+  },
+  "intent.IntentKey": {
+    "summary": "既定アプリ設定と候補照合の共通単位となる Action・データ種別・形式・正規化値の組。"
+  },
+  "intent.IntentDefault": {
+    "summary": "特定の IntentKey に対してユーザーが保存した既定アプリ ID の関連付け。"
+  },
+  "intent.IntentCandidate": {
+    "summary": "解決された候補アプリ、一致したルール、具体性スコア（specificity）、優先度（priority）の組。"
+  },
+  "intent.IntentDispatchOptions": {
+    "summary": "dispatchIntent() 呼び出し時に送信元ウィンドウ ID、明示選択強制（chooseApp）、宛先アプリ固定（appId）を指定するオプション。"
+  },
+  "intent.IntentDispatchResult": {
+    "summary": "一括 Intent 配送の全体ステータスとアイテムごとの配送結果、設定保存エラー情報を返す結果型。"
+  },
+  "intent.IntentReceiver": {
+    "summary": "ウィンドウへ配送された Intent とウィンドウ終了連動 AbortSignal を受け取る受信コールバック型。"
+  },
+  "intent.IntentReuseScope": {
+    "summary": "window: 'reuse' 指定時に既存ウィンドウを検索する範囲（現在の仮想デスクトップのみ / 全デスクトップ）。"
+  },
+  "intent.IntentSourceClosed": {
+    "summary": "配送完了前に送信元ウィンドウが閉じられたことを示す例外クラス。"
+  },
+  "intent.intentKeys": {
+    "summary": "実データ（ファイル・URL 等）から照合候補の IntentKey 配列を具体性の高い順で生成する純粋関数。"
+  },
+  "intent.declaredIntentKeys": {
+    "summary": "IntentRule の宣言条件を Settings および候補解決で共通利用する IntentKey 配列へ展開する純粋関数。"
+  },
+  "intent.normalizeIntentUrlPattern": {
+    "summary": "IntentUrlPattern を正規化文字列（scheme: / scheme://host / scheme://host/path）へ変換する純粋関数。"
+  },
+  "intent.resolveIntentCandidates": {
+    "summary": "登録済みアプリ一覧と照合キーから、具体性・優先度順に並んだ候補アプリ一覧を返す純粋関数。"
+  },
+  "intent.preferredIntentCandidate": {
+    "summary": "保存済み既定設定または単独首位の一致候補を返す。同順位や未対応形式は UI 選択に委ねるため undefined を返す。"
+  },
+  "dialogs.useWindowDialog": {
+    "summary": "ウィンドウに紐づく非同期の prompt / confirm / alert ダイアログ API を返すコンポーザブル。"
+  },
+  "dialogs.useWindowDialogStore": {
+    "summary": "デスクトップ全体の共通ダイアログ要求キューとウィンドウ終了時自動キャンセルを管理する Pinia ストア。"
+  },
+  "dialogs.WindowDialogApi": {
+    "summary": "useWindowDialog() が返す prompt / confirm / alert のメソッドインターフェース。"
+  },
+  "dialogs.WindowDialogOptions": {
+    "summary": "通知・確認・入力ダイアログに共通のタイトル・説明・確定ボタンラベル等のオプション。"
+  },
+  "dialogs.WindowConfirmOptions": {
+    "summary": "確認ダイアログ用のキャンセルラベルおよび破壊的操作（destructive: true）指定オプション。"
+  },
+  "dialogs.WindowPromptOptions": {
+    "summary": "テキスト入力ダイアログ用の初期値・プレースホルダー・空入力許可・同期バリデーション関数オプション。"
+  },
+  "dialogs.useFileDialog": {
+    "summary": "ファイルを開く・フォルダを選ぶ・名前を付けて保存する共通ファイルダイアログを操作するコンポーザブル。"
+  },
+  "dialogs.useFileDialogStore": {
+    "summary": "共通ファイルダイアログの開閉状態・カレントディレクトリ・拡張子フィルター・Promise 解決を管理する Pinia ストア。"
+  },
+  "dialogs.FileDialogOptions": {
+    "summary": "useFileDialog().open() に渡すモード（open-file / open-directory / save-file）、フィルター、複数選択、初期パス設定。"
+  },
+  "dialogs.FileDialogResult": {
+    "summary": "共通ファイルダイアログで確定されたドライブ ID とパス（上書き確定時は overwrite: true 付き）。"
+  },
+  "notifications-clipboard.useDesktopNotification": {
+    "summary": "Nuxt UI トーストを用いたデスクトップ通知の発行と、スクリーンタイム計測用イベント記録を行うコンポーザブル。"
+  },
+  "notifications-clipboard.DesktopNotificationEvent": {
+    "summary": "通知を発行したアプリ ID とタイムスタンプを表すイベント型。"
+  },
+  "notifications-clipboard.useClipboard": {
+    "summary": "クリップボード履歴の参照・コピー・削除確認・アクティブ入力要素への貼り付けを提供するコンポーザブル。"
+  },
+  "notifications-clipboard.useClipboardStore": {
+    "summary": "テキスト・HTML・画像・ファイル参照のクリップボード履歴、ピン留め、IndexedDB 永続化、ネイティブ同期を担う Pinia ストア。"
+  },
+  "notifications-clipboard.insertTextToActiveElement": {
+    "summary": "現在フォーカス中の input / textarea / contenteditable 要素のカーソル位置へテキストを挿入するユーティリティ。"
+  },
+  "notifications-clipboard.ClipboardType": {
+    "summary": "クリップボード履歴エントリのデータ種別（text / image / files / html）。"
+  },
+  "notifications-clipboard.ClipboardEntry": {
+    "summary": "クリップボード履歴 1 件分の本文・プレビュー・メタデータ・ピン留め状態を表すインターフェース。"
+  },
+  "notifications-clipboard.ClipboardEntryMetadata": {
+    "summary": "画像サイズや MIME、ファイルパス一覧などのクリップボード付帯メタデータ。"
+  },
+  "notifications-clipboard.ClipboardState": {
+    "summary": "useClipboardStore が管理する履歴・フィルター・検索状態ツリー。"
+  },
+  "devices-storage.useDesktopStorage": {
+    "summary": "IndexedDB（txunos / desktop ストア）に対して JSON シリアライズ安全な saveState / loadState / deleteState を提供するコンポーザブル。"
+  },
+  "devices-storage.useDeviceStore": {
+    "summary": "Web Bluetooth・WebHID・Web Serial・Gamepad API の接続デバイス状態と操作を一元管理する Pinia ストア。"
+  },
+  "devices-storage.BluetoothDeviceMeta": {
+    "summary": "接続中の Web Bluetooth デバイスの ID と表示名。"
+  },
+  "devices-storage.HidDeviceMeta": {
+    "summary": "接続中の WebHID デバイスのベンダー ID・プロダクト ID・製品名。"
+  },
+  "devices-storage.SerialPortMeta": {
+    "summary": "接続中の Web Serial ポートの識別子と USB ベンダー/プロダクト情報。"
+  },
+  "devices-storage.GamepadState": {
+    "summary": "Gamepad API からポーリングした接続状態・ボタン入力・スティック軸情報。"
+  },
+  "devices-storage.DeviceState": {
+    "summary": "useDeviceStore の接続デバイス一覧状態定義。"
+  },
+  "devices-storage.useCameraStore": {
+    "summary": "MediaDevices / ImageCapture API によるカメラ一覧・ストリーム管理・解像度/ズーム設定を行う Pinia ストア。"
+  },
+  "devices-storage.CameraDevice": {
+    "summary": "検出されたビデオ入力デバイスの deviceId・ラベル・向き情報。"
+  },
+  "devices-storage.CameraSettings": {
+    "summary": "現在アクティブなカメラトラックの解像度・フレームレート・ズーム等の設定値。"
+  },
+  "devices-storage.checkImageCaptureSupport": {
+    "summary": "現在のブラウザが ImageCapture API に対応しているかを判定するユーティリティ関数。"
+  },
+  "devices-storage.usePwaInstall": {
+    "summary": "PWA インストール可否・インストール済み状態・インストールプロンプト実行を提供するコンポーザブル。"
+  },
+  "components.DesktopShell": {
+    "summary": "壁紙・ウィンドウコンテナ・タスクバー・ランチャー・スポットライト・共通ダイアログ・Intent 選択モーダルを統合する OS ルートシェル。"
+  },
+  "components.AppWindow": {
+    "summary": "ドラッグ・リサイズ・8 方向スナップ・タイトルバー操作を提供し、.window-content に container-type: inline-size を設定するウィンドウ枠コンポーネント。"
+  },
+  "components.DesktopWindowDialog": {
+    "summary": "useWindowDialogStore のキューを購読して prompt / confirm / alert モーダルを描画する共通ダイアログホスト。"
+  },
+  "components.DesktopFileDialog": {
+    "summary": "useFileDialogStore と連動し、内蔵 OPFS・外部マウントをまたいでファイル選択/保存を行える共通ファイルダイアログ。"
+  },
+  "components.DesktopIntentChooser": {
+    "summary": "複数候補や未対応形式の Intent 配送時に「推奨アプリ」「その他のアプリ」と「今回のみ / 常に使用」を提示する選択モーダル。"
+  },
+  "components.DesktopClipboardHistory": {
+    "summary": "ショートカットまたはタスクバーから呼び出せるクイッククリップボード履歴ポップアップ。"
+  },
+  "components.DesktopEditableContextMenu": {
+    "summary": "入力要素（input / textarea / contenteditable）での右クリック時に切り取り・コピー・履歴貼り付けを提供するコンテキストメニュー。"
+  },
+  "components.TaskBar": {
+    "summary": "上下左右配置・サイズ変更・ランチャー・ウィンドウ一覧・クロック/デスクトップ切替を提供するタスクバー。"
+  },
+  "components.AppLauncher": {
+    "summary": "登録済みアプリ一覧・インクリメンタル検索・フォルダー整理を提供するアプリランチャー。"
+  }
+}

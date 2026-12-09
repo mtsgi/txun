@@ -6,6 +6,7 @@
         "formatExtension": "Extensions",
         "formatMime": "MIME types",
         "formatFilename": "File names",
+        "formatUrl": "URL patterns",
         "formatKind": "Data types",
         "filterFormat": "Filter by format",
         "automatic": "Automatic",

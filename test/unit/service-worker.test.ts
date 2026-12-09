@@ -255,4 +255,16 @@ describe('TxunOS service worker', () => {
     expect(await (await font.response)?.text()).toBe('font CSS')
     await font.done
   })
+
+  it('bypasses OS shell caching for /developer-docs/ data while keeping OS and other caches isolated', async () => {
+    const { caches, network, request } = loadWorker('/txun/')
+    await (await caches.open('txunos-docs:%2Ftxun%2F:v:abc123')).put(
+      absolute('/txun/developer-docs/manifest.json'),
+      new Response('{"version":"0.1.0"}')
+    )
+    expect(request('/txun/developer-docs/manifest.json').response).toBeUndefined()
+    expect(request('/txun/developer-docs/v/abc123/catalog.json').response).toBeUndefined()
+    expect(network).not.toHaveBeenCalled()
+    expect(await caches.has('txunos-docs:%2Ftxun%2F:v:abc123')).toBe(true)
+  })
 })

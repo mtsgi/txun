@@ -5,7 +5,7 @@ import type { AppMeta } from '../../layers/core/app/stores/desktop'
 import { IntentSourceClosed, useIntentStore } from '../../layers/core/app/stores/intent'
 import type { Intent, IntentRule } from '../../layers/core/app/utils/intent'
 import {
-  defaultIntentKey, intentKeys, intentMimeCategory, preferredIntentCandidate, resolveIntentCandidates
+  defaultIntentKey, intentKeys, intentMimeCategory, matchingIntentKeys, normalizeIntentUrlPattern, preferredIntentCandidate, resolveIntentCandidates
 } from '../../layers/core/app/utils/intent'
 import { createLocalHtmlPreview } from '../../layers/browser/app/utils/local-html'
 
@@ -105,6 +105,44 @@ describe('Intent resolution', () => {
     const keys = intentKeys('export', file('/unknown', 'application/octet-stream'))
     const candidates = resolveIntentCandidates([app('exporter', { actions: ['export'], mimeTypes: ['*/*'] })], keys)
     expect(candidates[0]?.specificity).toBe(2)
+  })
+
+  it('routes URL intents by scheme, host, and pathPrefix without breaking HTTP(S) browser defaults', () => {
+    expect(normalizeIntentUrlPattern({ scheme: 'TXUN:', host: 'Docs', pathPrefix: '/Guide/' })).toBe('txun://docs/guide')
+    const browser = app('browser', { kind: 'url', urlPatterns: [{ scheme: 'http' }, { scheme: 'https' }] })
+    const docs = app('developer-docs', { kind: 'url', urlPatterns: [{ scheme: 'txun', host: 'docs' }] })
+    const apiGuide = app('api-viewer', { kind: 'url', urlPatterns: [{ scheme: 'txun', host: 'docs', pathPrefix: '/api' }] })
+    const generic = app('generic-url', { kind: 'url' })
+
+    // txun://docs/guide/setup -> developer-docs beats generic, browser is excluded
+    const guideKeys = intentKeys('open', { kind: 'url', url: 'txun://docs/guide/setup#installation' })
+    const guideCandidates = resolveIntentCandidates([browser, docs, apiGuide, generic], guideKeys)
+    expect(guideCandidates.map(c => c.app.id)).toEqual(['developer-docs', 'generic-url'])
+    // Existing saved generic browser default does NOT hijack txun://docs/...
+    const legacyBrowserDefault = [{ key: { action: 'open', kind: 'url' as const, format: 'kind' as const, value: '' }, appId: 'browser' }]
+    expect(preferredIntentCandidate(guideCandidates, guideKeys, legacyBrowserDefault)?.app.id).toBe('developer-docs')
+
+    // Segment boundary: /api matches api-viewer (higher specificity than host-only docs), /apiv2 does NOT
+    const apiKeys = intentKeys('open', { kind: 'url', url: 'txun://docs/api/intent#url-patterns' })
+    expect(preferredIntentCandidate(resolveIntentCandidates([browser, docs, apiGuide], apiKeys), apiKeys, [])?.app.id).toBe('api-viewer')
+    const apiV2Keys = intentKeys('open', { kind: 'url', url: 'txun://docs/apiv2/intent' })
+    expect(preferredIntentCandidate(resolveIntentCandidates([browser, docs, apiGuide], apiV2Keys), apiV2Keys, [])?.app.id).toBe('developer-docs')
+
+    // Standard HTTPS URL still resolves to browser and honors existing kind default
+    const webKeys = intentKeys('open', { kind: 'url', url: 'https://example.org/docs' })
+    const webCandidates = resolveIntentCandidates([browser, docs, generic], webKeys)
+    expect(webCandidates.map(c => c.app.id)).toEqual(['browser', 'generic-url'])
+    expect(preferredIntentCandidate(webCandidates, webKeys, legacyBrowserDefault)?.app.id).toBe('browser')
+    expect(defaultIntentKey(webKeys, webCandidates, [])).toEqual({ action: 'open', kind: 'url', format: 'url', value: 'https:' })
+
+    // Uninstalled developer-docs layer or malformed URL returns empty candidates (no accidental browser launch)
+    expect(resolveIntentCandidates([browser], guideKeys)).toEqual([])
+    expect(intentKeys('open', { kind: 'url', url: 'not-a-valid-url' })).toEqual([])
+    expect(intentKeys('open', { kind: 'url', url: 'txun://' })).toEqual([])
+
+    // Settings matchingIntentKeys hierarchy
+    expect(matchingIntentKeys({ action: 'open', kind: 'url', format: 'url', value: 'txun://docs/api' }).map(k => k.value))
+      .toEqual(['txun://docs/api', 'txun://docs', 'txun:', ''])
   })
 })
 

@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "jsx": "preserve",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "paths": {
+      "@txun/core/intent": ["../../layers/core/app/utils/intent.ts"],
+      "@txun/core/composables/*": ["../../layers/core/app/composables/*.ts"],
+      "@txun/core/stores/*": ["../../layers/core/app/stores/*.ts"],
+      "#layers/txunos-core/*": ["../../layers/core/*"]
+    }
+  },
+  "include": [
+    "./env.d.ts",
+    "./*.ts",
+    "./*.vue"
+  ]
+}

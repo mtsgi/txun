@@ -52,6 +52,7 @@ TxunOS は以下の npm パッケージ単位で利用できます。
 | `@txun/screen-time` | スクリーンタイム管理 |
 | `@txun/git-viewer` | Git リポジトリビューア |
 | `@txun/clipboard` | クリップボード履歴マネージャー |
+| `@txun/developer-docs` | 開発者ドキュメントアプリ（ガイド・自動生成 API・クックブック・オフライン対応） |
 
 各アプリレイヤーは `useDesktopStore().registerApp()` を自身のプラグインで実行し、`@txun/core` のストアに動的登録されます。
 
@@ -138,6 +139,10 @@ npm run dev
 | `npm run test:nuxt` | Nuxt 統合テスト |
 | `npm run test:coverage` | カバレッジ生成 |
 | `npm run pack:workspaces` | 各 workspace の npm pack dry-run |
+| `npm run docs:build` | Markdown・TypeScript API・検索インデックスの再生成 |
+| `npm run docs:check` | 日英対照・リンク切れ・アンカー・API 抽出・サンプル型検証 |
+| `npm run docs:site:dev` | 独立外部ドキュメントサイト（`sites/docs/`）の開発サーバー起動 |
+| `npm run docs:site:build` | ドキュメント生成 + 外部サイトの静的サイト生成（SSG） |
 | `npm run publish:workspaces` | dist-tag 戦略に従って各 workspace を npm publish |
 | `npm run publish:workspaces:dry-run` | publish を dry-run で実行 |
 
@@ -192,6 +197,14 @@ NPM_DIST_TAG=next npm run publish:workspaces
 ```text
 txunos/
 ├── app/
+├── docs/
+│   ├── ja/
+│   ├── en/
+│   └── examples/
+├── packages/
+│   └── docs-engine/
+├── sites/
+│   └── docs/
 ├── layers/
 │   ├── core/
 │   ├── browser/
@@ -201,6 +214,7 @@ txunos/
 │   ├── clipboard/
 │   ├── clock/
 │   ├── dev-tools/
+│   ├── developer-docs/
 │   ├── file-manager/
 │   ├── git-viewer/
 │   ├── image-viewer/

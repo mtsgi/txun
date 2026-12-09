@@ -15,6 +15,10 @@ export default defineNuxtPlugin(() => {
       {
         actions: ['open', 'view'],
         kind: 'url',
+        urlPatterns: [
+          { scheme: 'http' },
+          { scheme: 'https' }
+        ],
         window: 'reuse',
         batch: true
       },

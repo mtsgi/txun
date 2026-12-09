@@ -1,0 +1,28 @@
+{
+  "name": "@txun/developer-docs",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./nuxt.config.ts",
+  "exports": {
+    ".": "./nuxt.config.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "app",
+    "i18n",
+    "public",
+    "nuxt.config.ts"
+  ],
+  "scripts": {
+    "prepack": "node ../../packages/docs-engine/bin/build.mjs"
+  },
+  "peerDependencies": {
+    "@txun/core": "^1.0.0",
+    "@nuxt/ui": "^4.6.1",
+    "@nuxtjs/i18n": "^10.3.0",
+    "nuxt": "^4.4.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -2,12 +2,15 @@
   "name": "@txun/core",
   "version": "1.0.0",
   "type": "module",
+  "main": "./nuxt.config.ts",
   "files": [
     "app",
     "i18n",
     "nuxt.config.ts"
   ],
   "exports": {
+    ".": "./nuxt.config.ts",
+    "./package.json": "./package.json",
     "./intent": "./app/utils/intent.ts",
     "./composables/useIntent": "./app/composables/useIntent.ts",
     "./composables/useAppIntent": "./app/composables/useAppIntent.ts",

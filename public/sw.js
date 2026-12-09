@@ -4,6 +4,7 @@ const CACHE_PREFIX = `txunos:${encodeURIComponent(APP_ROOT.pathname)}:v`
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`
 const LEGACY_CACHE_NAME = 'txunos-v1'
 const NUXT_ASSET_PATH = `${APP_ROOT.pathname}_nuxt/`
+const DEVELOPER_DOCS_DATA_PATH = `${APP_ROOT.pathname}developer-docs/`
 const OPTIONAL_ASSETS = ['favicon.png', 'icon.png', 'logo.png', 'manifest.webmanifest']
   .map(path => new URL(path, APP_ROOT).href)
 
@@ -73,7 +74,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   const isNavigation = request.mode === 'navigate'
   const inScope = url.origin === APP_ROOT.origin && url.pathname.startsWith(APP_ROOT.pathname)
-  const isAppAsset = inScope && (
+  const isDeveloperDocsData = inScope && url.pathname.startsWith(DEVELOPER_DOCS_DATA_PATH)
+  const isAppAsset = inScope && !isDeveloperDocsData && (
     url.pathname.startsWith(NUXT_ASSET_PATH)
     || /\.(png|jpg|svg|css|js|woff2|json)$/.test(url.pathname)
     || OPTIONAL_ASSETS.includes(url.href)
