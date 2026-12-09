@@ -1,207 +1,91 @@
-import { describe, it, expect, beforeEach } from 'vitest'
-import { setActivePinia, createPinia } from 'pinia'
+import { createPinia, disposePinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileDialogStore } from '../../layers/core/app/stores/file-dialog'
+import { DEFAULT_MOUNT_ID, useFileSystemStore } from '../../layers/core/app/stores/filesystem'
+import { useDesktopStore } from '../../layers/core/app/stores/desktop'
+import { useFileDialog } from '../../layers/core/app/composables/useFileDialog'
+import { useWindowDialogStore } from '../../layers/core/app/stores/window-dialog'
+import { matchesFileDialogFormat, resolveFileSaveName } from '../../layers/core/app/utils/file-dialog'
+import type { FileRef, FileSystemEntry } from '../../layers/core/app/utils/filesystem-types'
 
-describe('useFileDialogStore', () => {
+const { saved } = vi.hoisted(() => ({ saved: new Map<string, FileRef>() }))
+vi.mock('../../layers/core/app/composables/useDesktopStorage', () => ({
+  useDesktopStorage: () => ({
+    saveState: async (key: string, value: FileRef) => saved.set(key, value),
+    loadState: async (key: string) => saved.get(key) ?? null
+  })
+}))
+
+describe('file dialog API and persistence', () => {
+  let pinia: ReturnType<typeof createPinia>
+  const internal = { mountId: DEFAULT_MOUNT_ID, path: '/' }
+  const external = { mountId: 'external', path: '/Shared' }
+  const explicit = { ...internal, path: '/Documents' }
+
+  function setup() {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    const fs = useFileSystemStore()
+    vi.spyOn(fs, 'restoreMounts').mockResolvedValue()
+    return vi.spyOn(fs, 'stat').mockImplementation(async ref => ({ ...ref, kind: 'directory', name: ref.path }))
+  }
+
   beforeEach(() => {
-    setActivePinia(createPinia())
+    saved.clear()
+    setup()
+  })
+  afterEach(() => disposePinia(pinia))
+
+  it('restores a confirmed, drive-aware folder on a new Pinia instance and falls back if unavailable', async () => {
+    await useFileDialogStore().remember('notes', external)
+    disposePinia(pinia)
+    const stat = setup()
+    const reloaded = useFileDialogStore()
+    await expect(reloaded.initialDirectory('notes')).resolves.toEqual(external)
+    await expect(reloaded.initialDirectory('notes', explicit)).resolves.toEqual(explicit)
+    await expect(reloaded.initialDirectory('other')).resolves.toEqual(internal)
+    stat.mockRejectedValueOnce(new Error('Permission revoked'))
+    await expect(reloaded.initialDirectory('notes')).resolves.toEqual(internal)
   })
 
-  // ── Initial state ──────────────────────────────────────────────
-  describe('initial state', () => {
-    it('starts closed with default options', () => {
-      const store = useFileDialogStore()
-      expect(store.isOpen).toBe(false)
-      expect(store.title).toBe('')
-      expect(store.mode).toBe('open-file')
-      expect(store.filters).toEqual([])
-      expect(store.multiple).toBe(false)
-      expect(store.cwd).toBe('/')
-      expect(store.selectedPaths).toEqual([])
-      expect(store.fileNameInput).toBe('')
-      expect(store.resolve).toBeNull()
-      expect(store.reject).toBeNull()
+  it('returns operation-specific results and cancels requests for closed owners', async () => {
+    const desktop = useDesktopStore()
+    const owner = desktop.openWindow({
+      id: 'notes', name: 'Notes', nameKey: 'notes', icon: 'notes', component: 'Notes', defaultHeight: 480, defaultWidth: 640
     })
+    const api = useFileDialog(owner)
+    const dialogs = useWindowDialogStore()
+    const selection = api.openFiles()
+    dialogs.finishFile(dialogs.activeFor(owner)!.id, [explicit, external])
+    await expect(selection).resolves.toEqual([explicit, external])
+    const save = api.saveFile()
+    desktop.closeWindow(owner)
+    await expect(save).resolves.toBeNull()
+    await expect(api.openFile()).resolves.toBeNull()
+    await expect(api.openDirectory()).resolves.toBeNull()
+  })
+})
+
+describe('file dialog formats', () => {
+  const image: FileSystemEntry = { mountId: 'drive', path: '/Picture.JPG', name: 'Picture.JPG', kind: 'file', mime: ' IMAGE/JPEG; x=1' }
+  const format = { id: 'jpeg', label: 'JPEG', extensions: ['.JPG', 'JPEG'], defaultExtension: '.jpg' }
+
+  it('matches normalized extensions, exact MIME, MIME wildcards and explicit all files', () => {
+    expect(matchesFileDialogFormat(image, format)).toBe(true)
+    for (const mime of ['image/jpeg', 'image/*', '*/*']) {
+      expect(matchesFileDialogFormat(image, { id: mime, label: mime, mimeTypes: [mime] })).toBe(true)
+    }
+    const audio = { id: 'audio', label: 'Audio', mimeTypes: ['audio/*'] }
+    expect(matchesFileDialogFormat(image, audio)).toBe(false)
+    expect(matchesFileDialogFormat({ ...image, kind: 'directory' }, audio)).toBe(true)
+    expect(matchesFileDialogFormat({ ...image, mime: undefined }, { id: 'all', label: 'All', allFiles: true })).toBe(true)
   })
 
-  // ── open ───────────────────────────────────────────────────────
-  describe('open', () => {
-    it('sets state based on passed options', () => {
-      const store = useFileDialogStore()
-      const promise = store.open({
-        title: 'Test Title',
-        mode: 'save-file',
-        filters: ['.png', '.jpg'],
-        multiple: true,
-        initialPath: '/images'
-      })
-      expect(store.isOpen).toBe(true)
-      expect(store.title).toBe('Test Title')
-      expect(store.mode).toBe('save-file')
-      expect(store.filters).toEqual(['.png', '.jpg'])
-      expect(store.multiple).toBe(true)
-      expect(store.cwd).toBe('/images')
-      expect(promise).toBeInstanceOf(Promise)
-    })
-
-    it('falls back to defaults if options are empty', () => {
-      const store = useFileDialogStore()
-      store.open()
-      expect(store.isOpen).toBe(true)
-      expect(store.title).toBe('')
-      expect(store.mode).toBe('open-file')
-      expect(store.filters).toEqual([])
-      expect(store.multiple).toBe(false)
-      expect(store.cwd).toBe('/')
-    })
-  })
-
-  // ── confirm and cancel ─────────────────────────────────────────
-  describe('confirm and cancel', () => {
-    it('resolves with null on cancel', async () => {
-      const store = useFileDialogStore()
-      const promise = store.open()
-      store.cancel()
-      const result = await promise
-      expect(result).toBeNull()
-      expect(store.isOpen).toBe(false)
-      expect(store.resolve).toBeNull()
-      expect(store.reject).toBeNull()
-    })
-
-    it('resolves single file in open-file mode', async () => {
-      const store = useFileDialogStore()
-      const promise = store.open({ mode: 'open-file', multiple: false })
-      store.selectedPaths = ['/documents/hello.txt']
-      store.confirm('local-fs')
-      const result = await promise
-      expect(result).toEqual({
-        path: '/documents/hello.txt',
-        mountId: 'local-fs'
-      })
-      expect(store.isOpen).toBe(false)
-    })
-
-    it('resolves multiple files in open-file mode when multiple is true', async () => {
-      const store = useFileDialogStore()
-      const promise = store.open({ mode: 'open-file', multiple: true })
-      store.selectedPaths = ['/documents/hello.txt', '/documents/world.txt']
-      store.confirm('local-fs')
-      const result = await promise
-      expect(result).toEqual([
-        { path: '/documents/hello.txt', mountId: 'local-fs' },
-        { path: '/documents/world.txt', mountId: 'local-fs' }
-      ])
-      expect(store.isOpen).toBe(false)
-    })
-
-    it('resolves folder path in open-directory mode', async () => {
-      const store = useFileDialogStore()
-      const promise = store.open({ mode: 'open-directory', initialPath: '/pictures' })
-      store.confirm('sd-card')
-      const result = await promise
-      expect(result).toEqual({
-        path: '/pictures',
-        mountId: 'sd-card'
-      })
-      expect(store.isOpen).toBe(false)
-    })
-
-    it('resolves combined path in save-file mode', async () => {
-      const store = useFileDialogStore()
-      const promise = store.open({ mode: 'save-file', initialPath: '/downloads' })
-      store.fileNameInput = 'notes.md'
-      store.confirm('cloud-drive')
-      const result = await promise
-      expect(result).toEqual({
-        path: '/downloads/notes.md',
-        mountId: 'cloud-drive'
-      })
-      expect(store.isOpen).toBe(false)
-    })
-
-    it('marks a save as overwriting only when the dialog explicitly confirms a collision', async () => {
-      const store = useFileDialogStore()
-      const result = store.open({ mode: 'save-file', mountId: 'disk' })
-      store.fileNameInput = 'saved.txt'
-      store.confirm(store.mountId, true)
-      await expect(result).resolves.toEqual({ mountId: 'disk', path: '/saved.txt', overwrite: true })
-    })
-
-    it('handles root path correctly in save-file mode', async () => {
-      const store = useFileDialogStore()
-      const promise = store.open({ mode: 'save-file', initialPath: '/' })
-      store.fileNameInput = 'root-file.txt'
-      store.confirm('local-fs')
-      const result = await promise
-      expect(result).toEqual({
-        path: '/root-file.txt',
-        mountId: 'local-fs'
-      })
-    })
-
-    it('does not resolve when fileNameInput is empty or spaces in save-file mode', async () => {
-      const store = useFileDialogStore()
-      let resolved = false
-      const promise = store.open({ mode: 'save-file' })
-      promise.then(() => {
-        resolved = true
-      })
-
-      store.fileNameInput = '   '
-      store.confirm('local-fs')
-
-      // Wait a microtask
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(resolved).toBe(false)
-      expect(store.isOpen).toBe(true)
-    })
-
-    it('does not resolve when fileNameInput contains path separators or traversal segments in save-file mode', async () => {
-      const store = useFileDialogStore()
-      const invalidNames = ['..', '.', '../foo.txt', 'dir/file.txt', 'dir\\file.txt', '/root.txt']
-
-      for (const invalidName of invalidNames) {
-        let resolved = false
-        const promise = store.open({ mode: 'save-file', initialPath: '/documents' })
-        promise.then(() => {
-          resolved = true
-        })
-
-        store.fileNameInput = invalidName
-        store.confirm('local-fs')
-
-        await new Promise(resolve => setTimeout(resolve, 0))
-        expect(resolved).toBe(false)
-        expect(store.isOpen).toBe(true)
-        store.cancel()
-      }
-    })
-
-    it('does not resolve in open-file mode if selectedPaths is empty', async () => {
-      const store = useFileDialogStore()
-      let resolved = false
-      const promise = store.open({ mode: 'open-file' })
-      promise.then(() => {
-        resolved = true
-      })
-
-      store.selectedPaths = []
-      store.confirm('local-fs')
-
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(resolved).toBe(false)
-      expect(store.isOpen).toBe(true)
-    })
-
-    it('calling confirm when resolve is null does not crash', () => {
-      const store = useFileDialogStore()
-      expect(() => store.confirm('local-fs')).not.toThrow()
-    })
-
-    it('calling cancel when resolve is null does not crash', () => {
-      const store = useFileDialogStore()
-      expect(() => store.cancel()).not.toThrow()
-    })
+  it('completes only missing extensions, preserves a mismatch and rejects invalid paths', () => {
+    expect(resolveFileSaveName(' Picture ', format)).toEqual({ name: 'Picture.jpg', valid: true, mismatch: false })
+    expect(resolveFileSaveName('Picture.JPEG', format)).toEqual({ name: 'Picture.JPEG', valid: true, mismatch: false })
+    expect(resolveFileSaveName('Picture.bin', format)).toEqual({ name: 'Picture.bin', valid: true, mismatch: true })
+    expect(resolveFileSaveName('Picture', { id: 'all', label: 'All', allFiles: true }).name).toBe('Picture')
+    expect(resolveFileSaveName('a/b', format).valid).toBe(false)
   })
 })

@@ -22,7 +22,22 @@ Call `useWindowDialog(props.windowId)` inside app components and `await` `prompt
 > [!WARNING]
 > Always set `destructive: true` for delete or reset confirmations, capture the target before prompting, and verify the target still exists before mutating after confirmation.
 
-<a id="file-dialog"></a>
-## Shared File Dialog (`useFileDialog`)
+Regular requests, including file dialogs, appear in arrival order within each window. Overwrite and folder-name prompts appear above the file dialog, with keyboard input going to the top dialog. Call `useWindowDialog()` without `windowId` for a desktop-wide dialog.
 
-Call `useFileDialog().open({ mode, filters, multiple, initialPath, mountId })` to launch the unified file picker, directory picker, or save-as dialog across OPFS internal drives and external mounts.
+<a id="file-dialog"></a>
+## Shared File Dialog
+
+`useFileDialog(windowId)` opens a dialog sized to the owning window. Files and directories are identified by `{ mountId, path }`. Each method returns `null` on cancellation.
+
+| Operation | Confirmed result |
+| --- | --- |
+| `openFile(options?)` | A single file `FileRef` |
+| `openFiles(options?)` | `FileRef[]` in selection order, including across folders and drives |
+| `openDirectory(options?)` | The selected folder as a `FileRef`, or the current folder if there is no selection |
+| `saveFile(options?)` | A `FileSaveResult` with the destination `file`, selected `format`, and `overwrite` permission |
+
+The starting folder is the available `initialDirectory`, the app’s last confirmed folder, or the default drive root, in that order. File selection and saving support named `formats` with extensions, MIME types, and wildcards such as `image/*` or `*/*`. A format with `allFiles: true` leaves the filename extension as entered.
+
+Saving starts with `suggestedName`. If the name has no extension, the selected format’s `defaultExtension` is appended. An explicit mismatched extension produces a warning. If the final path identifies an existing file, the dialog asks for overwrite approval. After confirmation, pass `file` and `overwrite` to the file system and handle collisions or permission errors from the write.
+
+See the [file operations recipe](../cookbook/file-operations.md#open-and-read) for single selection, multiple selection and saving examples.

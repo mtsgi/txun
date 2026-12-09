@@ -3,6 +3,7 @@ import type { IntentData } from '#layers/txunos-core/app/utils/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 
 const props = defineProps<{ windowId: string }>()
+const fileDialog = useFileDialog(props.windowId)
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
@@ -102,17 +103,13 @@ function setAsWallpaper(): void {
 }
 
 async function triggerOpenImage(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
+  const picked = await fileDialog.openFile({
     title: t('apps.imageViewer.emptyHint'),
-    mode: 'open-file',
-    filters: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif', '.tif', '.tiff'],
-    multiple: false
+    formats: [{ id: 'image', label: t('apps.imageViewer.name'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico', 'avif', 'tif', 'tiff'] }]
   })
-  if (res && !Array.isArray(res)) {
-    gallery.value = []
-    await openPath(res.path, res.mountId)
-  }
+  if (!picked) return
+  gallery.value = []
+  await openPath(picked.path, picked.mountId)
 }
 
 /** ファイルサイズを人間可読形式へ変換する */

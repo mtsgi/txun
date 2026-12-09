@@ -172,7 +172,7 @@ const shellShortcuts = computed(() => {
   // Escape で Overview を閉じる
   config['escape'] = {
     handler: () => {
-      if (isOverviewOpen.value) closeOverview()
+      if (!windowDialogs.activeFor(store.topWindow?.id) && isOverviewOpen.value) closeOverview()
     },
     usingInput: true
   }
@@ -569,8 +569,6 @@ onUnmounted(() => {
     <!-- Spotlight -->
     <DesktopSpotlight />
 
-    <!-- File Dialog -->
-    <DesktopFileDialog />
     <DesktopWindowDialog />
     <DesktopIntentChooser />
 

@@ -75,7 +75,7 @@ watch(
         <SettingsAppearance />
       </template>
       <template #wallpaper>
-        <SettingsWallpaper />
+        <SettingsWallpaper :window-id="props.windowId" />
       </template>
       <template #font>
         <SettingsFont />
@@ -150,7 +150,10 @@ watch(
           </div>
           <div class="mobile-detail-content">
             <SettingsAppearance v-if="activeSection === 'appearance'" />
-            <SettingsWallpaper v-else-if="activeSection === 'wallpaper'" />
+            <SettingsWallpaper
+              v-else-if="activeSection === 'wallpaper'"
+              :window-id="props.windowId"
+            />
             <SettingsFont v-else-if="activeSection === 'font'" />
             <SettingsLanguage v-else-if="activeSection === 'language'" />
             <SettingsTaskbar v-else-if="activeSection === 'taskbar'" />

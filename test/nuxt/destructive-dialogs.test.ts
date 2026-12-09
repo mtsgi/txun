@@ -7,9 +7,7 @@ import { UApp } from '#components'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import { useWindowDialogStore } from '#layers/txunos-core/app/stores/window-dialog'
 import { useClipboardStore } from '#layers/txunos-core/app/stores/clipboard'
-import { useFileDialogStore } from '#layers/txunos-core/app/stores/file-dialog'
-import DesktopFileDialog from '#layers/txunos-core/app/components/desktop/DesktopFileDialog.vue'
-import { DEFAULT_MOUNT_ID, useFileSystemStore } from '#layers/txunos-core/app/stores/filesystem'
+import { useFileSystemStore } from '#layers/txunos-core/app/stores/filesystem'
 import TextEditor from '#layers/txunos-text-editor/app/components/apps/TextEditor.vue'
 import WhiteboardApp from '#layers/txunos-whiteboard/app/components/apps/WhiteboardApp.vue'
 import ClipboardApp from '#layers/txunos-clipboard/app/components/apps/ClipboardApp.vue'
@@ -52,8 +50,8 @@ describe('App operations awaiting a destructive confirmation', () => {
       await field().setValue('keep this draft')
       await tab(1).trigger('click')
       await close(1)
-      expect(dialogs.active?.options).toMatchObject({ windowId, destructive: true })
-      dialogs.cancel(dialogs.active!.id)
+      expect(dialogs.activeFor(windowId)).toMatchObject({ options: { windowId, destructive: true } })
+      dialogs.cancel(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(editor.findAll('.tab-item')).toHaveLength(3)
       expect((field().element as HTMLTextAreaElement).value).toBe('discard only this draft')
@@ -62,9 +60,9 @@ describe('App operations awaiting a destructive confirmation', () => {
       await close(1)
       await close(0)
       await tab(1).trigger('click')
-      dialogs.submit(dialogs.active!.id)
+      dialogs.submit(dialogs.activeFor(windowId)!.id)
       await flushPromises()
-      dialogs.submit(dialogs.active!.id)
+      dialogs.submit(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(editor.findAll('.tab-item')).toHaveLength(1)
       expect((field().element as HTMLTextAreaElement).value).toBe('keep this draft')
@@ -92,15 +90,15 @@ describe('App operations awaiting a destructive confirmation', () => {
       const remove = () => board.get('.sidebar-actions button:has(.i-lucide\\:trash-2)').trigger('click')
 
       await clear()
-      expect(dialogs.active?.options).toMatchObject({ windowId, destructive: true })
-      dialogs.cancel(dialogs.active!.id)
+      expect(dialogs.activeFor(windowId)).toMatchObject({ options: { windowId, destructive: true } })
+      dialogs.cancel(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(card(0).get('.board-card-meta').text()).toMatch(/^1 /)
       expect(card(0).classes()).toContain('active')
 
       await clear()
       await card(1).trigger('click')
-      dialogs.submit(dialogs.active!.id)
+      dialogs.submit(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(card(0).get('.board-card-meta').text()).toMatch(/^0 /)
       expect(card(1).get('.board-card-meta').text()).toMatch(/^1 /)
@@ -108,15 +106,15 @@ describe('App operations awaiting a destructive confirmation', () => {
 
       await card(0).trigger('click')
       await remove()
-      dialogs.cancel(dialogs.active!.id)
+      dialogs.cancel(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(board.findAll('.board-card')).toHaveLength(2)
       await remove()
       await clear()
       await card(1).trigger('click')
-      dialogs.submit(dialogs.active!.id)
+      dialogs.submit(dialogs.activeFor(windowId)!.id)
       await flushPromises()
-      dialogs.submit(dialogs.active!.id)
+      dialogs.submit(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(board.findAll('.board-card')).toHaveLength(1)
       expect(card(0).get('.board-card-name').text()).toBe('B')
@@ -139,21 +137,21 @@ describe('App operations awaiting a destructive confirmation', () => {
     try {
       const button = clipboard.get('.toolbar-right-actions button:has(.i-lucide\\:trash-2)')
       await button.trigger('click')
-      expect(dialogs.active?.options).toMatchObject({ windowId, destructive: true })
-      dialogs.cancel(dialogs.active!.id)
+      expect(dialogs.activeFor(windowId)).toMatchObject({ options: { windowId, destructive: true } })
+      dialogs.cancel(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(store.history.map(entry => entry.id)).toEqual([pinned.id, prior.id])
 
       await button.trigger('click')
       const recent = store.addEntry({ type: 'text', content: 'New', pinned: false, textPreview: 'New' })
-      dialogs.submit(dialogs.active!.id)
+      dialogs.submit(dialogs.activeFor(windowId)!.id)
       await flushPromises()
       expect(store.history.map(entry => entry.id)).toEqual([recent.id, pinned.id])
 
       await button.trigger('click')
       useDesktopStore().closeWindow(windowId)
       await flushPromises()
-      expect(dialogs.active).toBeUndefined()
+      expect(dialogs.activeFor(windowId)).toBeUndefined()
       expect(store.history.map(entry => entry.id)).toEqual([recent.id, pinned.id])
     } finally {
       useDesktopStore().closeWindow(windowId)
@@ -193,50 +191,6 @@ describe('App operations awaiting a destructive confirmation', () => {
       store.closeQuickHistory()
       store.clearHistory(false)
       history.unmount()
-    }
-  })
-
-  it('keeps the file chooser open on overwrite cancel and ignores approval from an obsolete save request', async () => {
-    const fs = useFileSystemStore()
-    const previous = fs.mounts
-    fs.mounts = [{
-      id: DEFAULT_MOUNT_ID, name: 'TxunOS', kind: 'internal', available: true, permission: 'granted',
-      updatedAt: 0, createdAt: 0
-    }]
-    vi.spyOn(fs, 'restoreMounts').mockResolvedValue()
-    vi.spyOn(fs, 'listDirectory').mockResolvedValue([])
-    vi.spyOn(fs, 'exists').mockResolvedValue(true)
-    const files = useFileDialogStore()
-    const dialogs = useWindowDialogStore()
-    const chooser = await mountSuspended(DesktopFileDialog)
-    try {
-      const oldRequest = files.open({ mode: 'save-file' })
-      await flushPromises()
-      files.fileNameInput = 'existing.txt'
-      await flushPromises()
-      const button = new DOMWrapper(document.body).get('.dialog-footer-right button:last-child')
-      await button.trigger('click')
-      await flushPromises()
-      expect(dialogs.active?.options).toMatchObject({ destructive: true })
-      dialogs.cancel(dialogs.active!.id)
-      await flushPromises()
-      expect(files.isOpen).toBe(true)
-
-      await button.trigger('click')
-      await flushPromises()
-      const replacement = files.open({ mode: 'save-file' })
-      files.fileNameInput = 'existing.txt'
-      dialogs.submit(dialogs.active!.id)
-      await flushPromises()
-      await expect(oldRequest).resolves.toBeNull()
-      expect(files.isOpen).toBe(true)
-      files.cancel()
-      await expect(replacement).resolves.toBeNull()
-    } finally {
-      files.cancel()
-      if (dialogs.active) dialogs.cancel(dialogs.active.id)
-      fs.mounts = previous
-      chooser.unmount()
     }
   })
 })

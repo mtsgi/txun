@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { WallpaperFit } from '#layers/txunos-core/app/stores/desktop'
 
+const props = defineProps<{ windowId: string }>()
+const fileDialog = useFileDialog(props.windowId)
 const store = useDesktopStore()
 const { wallpaperFit, wallpaperBrightness, wallpaperBlur } = storeToRefs(store)
 const { setWallpaperFit, setWallpaperBrightness, setWallpaperBlur } = store
@@ -44,14 +46,11 @@ function applyWallpaperUrl(): void {
 }
 
 async function selectFromVfs(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
+  const res = await fileDialog.openFile({
     title: t('apps.settings.wallpaperSelectVfs'),
-    mode: 'open-file',
-    filters: ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif', '.avif', '.bmp', '.tif', '.tiff'],
-    multiple: false
+    formats: [{ id: 'image', label: t('apps.settings.wallpaper'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg', 'gif', 'avif', 'bmp', 'tif', 'tiff'] }]
   })
-  if (res && !Array.isArray(res)) {
+  if (res) {
     isVfsLoading.value = true
     try {
       const blob = await fileSystem.readFileBlob(res)

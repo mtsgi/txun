@@ -90,8 +90,15 @@ function normalizeName(name: string): string {
   return name.normalize('NFC').toLowerCase()
 }
 
-function normalizeExtension(extension: string): string {
+/** 拡張子の先頭のドットを外して比較用に正規化する。 */
+export function normalizeIntentExtension(extension: string): string {
   return normalizeName(extension.trim().replace(/^\./, ''))
+}
+
+/** ファイル名の末尾に明示された拡張子を返す。 */
+export function fileExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && dot < name.length - 1 ? normalizeName(name.slice(dot + 1)) : ''
 }
 
 function isWebScheme(scheme: string): boolean {
@@ -142,9 +149,9 @@ export function intentKeys(action: IntentAction, data: IntentData): IntentKey[] 
   }
   if (data.kind === 'file') {
     const name = normalizeName(basenameFsPath(data.ref.path))
-    const dot = name.lastIndexOf('.')
+    const extension = fileExtension(name)
     if (name) push('filename', name)
-    if (dot > 0 && dot < name.length - 1) push('extension', name.slice(dot + 1))
+    if (extension) push('extension', extension)
     const mime = normalizeIntentMime(data.mime ?? '')
     const slash = mime.indexOf('/')
     if (slash > 0 && slash < mime.length - 1) {
@@ -174,7 +181,7 @@ export function declaredIntentKeys(action: IntentAction, rule: IntentRule): Inte
     return keys
   }
   add('filename', rule.filenames, normalizeName)
-  add('extension', rule.extensions, normalizeExtension)
+  add('extension', rule.extensions, normalizeIntentExtension)
   add('mime', rule.mimeTypes, normalizeIntentMime)
   if (!rule.filenames?.length && !rule.extensions?.length && !rule.mimeTypes?.length) {
     keys.push({ action, kind: rule.kind, format: 'kind', value: '' })

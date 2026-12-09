@@ -66,7 +66,7 @@ function openFullClipboardApp() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (!store.isQuickHistoryOpen || dialogs.active) return
+  if (!store.isQuickHistoryOpen || dialogs.active || dialogs.activeFor(desktopStore.topWindow?.id)) return
 
   if (e.key === 'Escape') {
     e.preventDefault()
