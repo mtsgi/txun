@@ -6,7 +6,8 @@ interface SavedBundle {
 }
 
 const storeName = 'editions'
-const recordKey = 'complete'
+const recordKey = 'complete-v2'
+const legacyRecordKey = 'complete'
 
 function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -25,8 +26,13 @@ async function openStore(scope: URL): Promise<IDBDatabase> {
 export async function readSavedDocs(scope: URL): Promise<SavedBundle | undefined> {
   const db = await openStore(scope)
   try {
-    const saved: SavedBundle | undefined = await requestResult(db.transaction(storeName).objectStore(storeName).get(recordKey))
-    return saved?.data.schema === 1 ? saved : undefined
+    const store = db.transaction(storeName).objectStore(storeName)
+    const [saved, legacy]: Array<SavedBundle | undefined> = await Promise.all([
+      requestResult(store.get(recordKey)),
+      requestResult(store.get(legacyRecordKey))
+    ])
+    if (saved?.data.schema === 2) return saved
+    return legacy?.data.schema === 1 ? legacy : undefined
   } finally {
     db.close()
   }
@@ -86,7 +92,7 @@ export async function downloadDocs(scope: URL, manifest: DocsManifest, onProgres
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), value => value.toString(16).padStart(2, '0')).join('')
   if (digest !== manifest.digest) throw new Error('Invalid documentation digest')
   const data: DocsBundle = JSON.parse(new TextDecoder().decode(bytes))
-  if (data.schema !== 1 || !Array.isArray(data.editions?.ja?.pages) || !Array.isArray(data.editions?.en?.pages)
+  if (data.schema !== 2 || !data.api || typeof data.api !== 'object' || !Array.isArray(data.editions?.ja?.pages) || !Array.isArray(data.editions?.en?.pages)
     || typeof data.editions.ja.search !== 'string' || typeof data.editions.en.search !== 'string') {
     throw new Error('Invalid documentation bundle')
   }

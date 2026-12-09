@@ -2,7 +2,7 @@ import type { DocsLocation } from './types.ts'
 
 const slug = '[a-z0-9]+(?:-[a-z0-9]+)*'
 const pagePattern = new RegExp(`^${slug}(?:/${slug})*$`)
-const anchorPattern = new RegExp(`^${slug}$`)
+const anchorPattern = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/
 
 /** URL に共通の ASCII ID の形式を検証する。 */
 export function isDocsPageId(value: string): boolean {

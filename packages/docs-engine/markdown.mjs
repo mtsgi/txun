@@ -4,9 +4,11 @@ import hljs from 'highlight.js/lib/common'
 import { parse } from 'yaml'
 import { isDocsAnchor, isDocsPageId } from './viewer/location.ts'
 
-const marker = /^<a name="([a-z0-9-]+)"><\/a>$/
+const marker = /^<a (?:id|name)="([a-z0-9-]+)"><\/a>$/
 const categories = new Set(['guide', 'api', 'cookbook'])
 const languages = { vue: 'xml', ts: 'typescript', js: 'javascript', sh: 'bash', text: 'plaintext' }
+const callouts = new Set(['note', 'tip', 'important', 'warning', 'caution'])
+const calloutLabels = { ja: { note: '補足', tip: 'ヒント', important: '重要', warning: '警告', caution: '注意' } }
 
 function escapeHtml(value) {
   return value.replace(/[&<>"']/g, char => ({
@@ -14,17 +16,33 @@ function escapeHtml(value) {
   })[char])
 }
 
+/** Markdown コードと生成 API の両方に同じハイライトを適用する。 */
+export function highlightCode(code, label) {
+  const lang = languages[label] ?? label
+  if (!hljs.getLanguage(lang)) throw new Error(`Unknown code language: ${label}`)
+  return `<pre><code class="hljs">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`
+}
+
+function fenceMetadata(info = '') {
+  const [label = 'text'] = info.trim().split(/\s+/, 1)
+  const title = /(?:^|\s)title="([^"]*)"/.exec(info)?.[1]
+  const sample = /(?:^|\s)sample="([a-z0-9-]+)"/.exec(info)?.[1]
+  return { label: label || 'text', title, sample }
+}
+
 /** 原本から表示用メタデータと本文を読む。 */
 export function readMarkdown(path, raw) {
-  const id = path.replace(/\.md$/, '')
-  if (!isDocsPageId(id) || (id !== 'index' && !categories.has(id.split('/')[0]))) throw new Error(`Invalid page ID: ${id}`)
   const match = /^---\r?\n([\s\S]+?)\r?\n---\r?\n/.exec(raw)
   if (!match) throw new Error(`Missing front matter in ${path}`)
-  const { title, description, order } = parse(match[1])
-  if (typeof title !== 'string' || !title.trim() || typeof description !== 'string' || !description.trim() || !Number.isInteger(order)) {
+  const metadata = parse(match[1])
+  const { id, title, description, section: category, order, apiGroup, keywords = [] } = metadata
+  if (typeof id !== 'string' || !isDocsPageId(id) || id.split('/')[0] !== category || !categories.has(category)
+    || typeof title !== 'string' || !title.trim() || typeof description !== 'string' || !description.trim()
+    || !Number.isInteger(order) || !Array.isArray(keywords) || keywords.some(word => typeof word !== 'string')
+    || (apiGroup !== undefined && (category !== 'api' || apiGroup !== id.slice(4)))) {
     throw new Error(`Invalid front matter in ${path}`)
   }
-  return { id, path, title, description, order, category: id === 'index' ? null : id.split('/')[0], source: raw.slice(match[0].length) }
+  return { id, path, title, description, order, category, keywords, apiGroup, source: raw.slice(match[0].length) }
 }
 
 function docsHref(href, page, pages) {
@@ -41,22 +59,14 @@ function docsHref(href, page, pages) {
   return `@@TXUN_DOCS_LINK:${id}${hash ? '#' + hash : ''}@@`
 }
 
-/** 明示的な GitHub 互換アンカーと、各見出しの検索用本文を読む。 */
-export function tokenizePage(page, api, examples) {
-  const expectedApi = page.category === 'api' ? page.id.slice(4) : undefined
-  let insertedApi = false
-  const source = page.source.replace(/^<!-- docs-api: ([a-z-]+) -->$/gm, (_, key) => {
-    const blocks = api.get(key)
-    if (insertedApi || key !== expectedApi || !blocks) throw new Error(`Invalid API section: ${key} in ${page.id}`)
-    insertedApi = true
-    return blocks.map(({ name, sourceLabel, signature }) => `**${name}**\n\n\`\`\`ts ${sourceLabel}\n${signature}\n\`\`\`\n`).join('\n')
-  })
-  if (expectedApi && !insertedApi) throw new Error(`Missing API section in ${page.id}`)
-  const marked = new Marked()
-  const tokens = marked.lexer(source)
+/** 明示的な GitHub 互換アンカーと、検索用本文を読む。 */
+export function tokenizePage(page, api, examples, used = new Set()) {
+  const group = page.apiGroup && api[page.apiGroup]
+  if (page.apiGroup && !group) throw new Error(`Unknown API group: ${page.apiGroup} in ${page.id}`)
   const headings = []
-  const sections = [{ title: '', body: '', api: '' }]
+  const sections = [{ title: '', body: '' }]
   const ids = new Map()
+  const tokens = new Marked().lexer(page.source)
   let pending
   let hasTitle = false
   const rendered = /** @type {import('marked').TokensList} */ ([])
@@ -77,35 +87,39 @@ export function tokenizePage(page, api, examples) {
         throw new Error(`Missing or duplicate anchor for ${token.text} in ${page.id}`)
       }
       ids.set(token, pending)
-      headings.push({ id: pending, title: token.text, depth: token.depth })
-      sections.push({ anchor: pending, title: token.text, body: '', api: '' })
+      const title = token.text.replaceAll('`', '')
+      headings.push({ id: pending, title, depth: token.depth })
+      sections.push({ anchor: pending, title, body: '' })
       pending = undefined
     } else if (token.type !== 'space') {
       if (pending) throw new Error(`Anchor ${pending} must precede a heading in ${page.id}`)
-      const section = sections.at(-1)
-      section.body += token.raw
+      sections.at(-1).body += token.raw
       if (token.type === 'code') {
-        const sample = /(?:^|\s)sample=([a-z-]+)\s*$/.exec(token.lang ?? '')?.[1]
+        const { sample } = fenceMetadata(token.lang)
         if (sample) {
-          if (token.text.trimEnd() !== examples.get(sample)) throw new Error(`Snippet ${sample} differs from its compiled example in ${page.id}`)
-          examples.used.add(sample)
+          if (token.text.trim() !== examples.get(sample)) throw new Error(`Snippet ${sample} differs from its compiled example in ${page.id}`)
+          used.add(sample)
         }
       }
     }
     rendered.push(token)
   }
-  if (pending || !hasTitle || !headings.length) throw new Error(`Missing title or headings in ${page.id}`)
-  if (expectedApi) sections.at(-1).api = api.get(expectedApi).map(({ name, signature }) => name + ' ' + signature).join(' ')
+  if (pending || !headings.length) throw new Error(`Missing headings in ${page.id}`)
+  if (group) {
+    const reserved = new Set(['api-symbols', ...group.symbols.map(symbol => symbol.anchor)])
+    if (headings.some(heading => reserved.has(heading.id))) throw new Error(`API anchor collision in ${page.id}`)
+  }
   return { ...page, headings, sections, tokens: rendered, ids }
 }
 
-/** 変換時にリンクを検証し、信頼できる生成 HTML とコピー用コードを作る。 */
-export function renderPage(page, pages) {
+/** リンクを検証し、生成 HTML とコピー用コードを作る。 */
+export function renderPage(page, pages, locale) {
   const code = []
   const marked = new Marked({
     renderer: {
       heading(token) {
-        return `<h${token.depth} id="${page.ids.get(token)}">${this.parser.parseInline(token.tokens)}</h${token.depth}>`
+        const id = page.ids.get(token)
+        return `<h${token.depth}${id ? ` id="${id}"` : ''}>${this.parser.parseInline(token.tokens)}</h${token.depth}>`
       },
       html() {
         throw new Error(`Raw HTML is unsupported in ${page.id}`)
@@ -119,19 +133,24 @@ export function renderPage(page, pages) {
       image() {
         throw new Error(`Images in ${page.id} require a local display-asset manifest`)
       },
+      blockquote(token) {
+        const note = /^\[!([A-Z]+)\][ \t]*(?:\n|$)/.exec(token.text)
+        const kind = note?.[1]?.toLowerCase()
+        if (!kind || !callouts.has(kind)) return false
+        const label = calloutLabels[locale]?.[kind] ?? note[1]
+        const content = marked.lexer(token.text.slice(note[0].length))
+        return `<aside class="docs-callout docs-callout-${kind}"><p class="docs-callout-title">${label}</p>${this.parser.parse(content)}</aside>\n`
+      },
       code(token) {
-        const [label = 'text', path = ''] = (token.lang || 'text').split(/\s+/)
-        const lang = languages[label] ?? label
-        if (!hljs.getLanguage(lang)) throw new Error(`Unknown code language ${label} in ${page.id}`)
+        const { label, title } = fenceMetadata(token.lang)
         const id = code.push(token.text) - 1
-        const highlighted = hljs.highlight(token.text, { language: lang, ignoreIllegals: true }).value
-        const caption = [label, path.startsWith('sample=') ? '' : path].filter(Boolean).join(' · ')
-        return `<figure class="docs-code"><figcaption><span>${escapeHtml(caption)}</span><button type="button" data-docs-copy="${id}">@@TXUN_DOCS_COPY@@</button></figcaption><pre><code class="hljs">${highlighted}</code></pre></figure>`
+        const filename = title ? `<span class="docs-code-title">${escapeHtml(title)}</span>` : ''
+        return `<figure class="docs-code-block"><figcaption class="docs-code-header"><span class="docs-code-meta">${filename}<span class="docs-code-lang">${escapeHtml(label)}</span></span><button type="button" class="docs-code-copy" data-docs-copy="${id}"><span data-copy-label>@@TXUN_DOCS_COPY@@</span></button></figcaption>${highlightCode(token.text, label)}</figure>`
       }
     }
   })
-  const { id, title, description, category, order, headings } = page
-  return { id, title, description, category, order, headings, html: marked.parser(page.tokens), code }
+  const { id, title, description, category, order, headings, apiGroup } = page
+  return { id, title, description, category, order, headings, apiGroup, html: marked.parser(page.tokens), code }
 }
 
 /** 日英で同じページと安定アンカーを提供していることを確認する。 */
@@ -140,7 +159,7 @@ export function assertPairedPages(ja, en) {
     const a = ja.get(id)
     const b = en.get(id)
     if (!a || !b) throw new Error(`Missing translation: ${id}`)
-    if (a.order !== b.order || a.headings.map(heading => heading.id).join() !== b.headings.map(heading => heading.id).join()) {
+    if (a.order !== b.order || a.apiGroup !== b.apiGroup || a.headings.map(heading => heading.id).join() !== b.headings.map(heading => heading.id).join()) {
       throw new Error(`Translation anchor or order mismatch: ${id}`)
     }
   }

@@ -10,6 +10,7 @@
     ".": "./nuxt.config.ts"
   },
   "dependencies": {
+    "@iconify-json/lucide": "^1.2.161",
     "minisearch": "^7.2.0"
   },
   "peerDependencies": {

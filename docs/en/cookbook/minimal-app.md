@@ -1,56 +1,45 @@
 ---
-title: "Minimal app layer"
-description: "Register a simple notes app, create its component and enable a host layer."
-order: 200
+id: cookbook/minimal-app
+title: Building a Minimal App
+description: Complete recipe for creating and registering a standalone TxunOS Nuxt 4 app layer.
+section: cookbook
+order: 1
+keywords:
+  - cookbook
+  - minimal app
+  - registerApp
+  - layer
 ---
 
-# Minimal app layer
+<a id="registration"></a>
+## 1. Register the App Plugin
 
-<a name="config"></a>
+Create `layers/hello-notes/app/plugins/register-hello-notes.ts` and call `useDesktopStore().registerApp()`:
 
-## Configure the layer
-
-Place this configuration in the layer root and add that layer to the host's `extends`.
-
-```ts docs/examples/nuxt.config.ts sample=layer
-import { defineNuxtConfig } from 'nuxt/config'
-
-export default defineNuxtConfig({
-  $meta: { name: 'txun-notes-example' },
-  components: [{ path: './components/apps', prefix: 'Apps', global: true }]
-})
-```
-
-<a name="register"></a>
-
-## Register the app
-
-Put this plugin in `app/plugins/register-notes.ts`.
-
-```ts docs/examples/register-notes.ts sample=register
+```ts title="layers/hello-notes/app/plugins/register-hello-notes.ts" sample="register-minimal-app"
 export default defineNuxtPlugin(() => {
-  useDesktopStore().registerApp({
-    id: 'example-notes',
-    name: 'Example Notes',
-    nameKey: 'apps.exampleNotes.name',
+  const store = useDesktopStore()
+
+  store.registerApp({
+    id: 'hello-notes',
+    name: 'Hello Notes',
+    nameKey: 'apps.helloNotes.name',
     icon: 'i-lucide-notebook-pen',
-    component: 'AppsExampleNotesApp',
-    defaultWidth: 620,
-    defaultHeight: 420,
-    multiInstance: false,
-    intents: [{ actions: ['open'], kind: 'text', window: 'reuse' }]
+    color: 'emerald',
+    component: 'AppsHelloNotesApp',
+    defaultWidth: 680,
+    defaultHeight: 480,
+    category: 'utility'
   })
 })
 ```
 
-<a name="component"></a>
+<a id="component"></a>
+## 2. App Component & i18n
 
-## Implement the component
+Place `HelloNotesApp.vue` directly under `app/components/apps/`, accepting `windowId: string` and using Nuxt UI plus `@container` rules. See [Multilingual & Responsive UI](./i18n-responsive.md#responsive-component) for the full verified component example.
 
-In `app/components/apps/ExampleNotesApp.vue`, accept the window ID, then build the app UI around the local state. [Set up the locale messages](i18n.md).
+<a id="wire-layer"></a>
+## 3. Connect to Workspaces & Host
 
-```ts docs/examples/ExampleNotesApp.vue sample=window
-const { windowId } = defineProps<{ windowId: string }>()
-const { t } = useI18n()
-const note = ref('')
-```
+Add `"layers/hello-notes"` to root `package.json` `workspaces` and `'layers/hello-notes'` to root `nuxt.config.ts` `extends`. For packaging and distribution details, see [App Creation, Registration & Distribution](../guide/app-development.md#create-layer).

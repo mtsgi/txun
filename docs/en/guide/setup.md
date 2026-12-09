@@ -1,32 +1,68 @@
 ---
-title: "Setup and builds"
-description: "Install dependencies, run TxunOS, and build the desktop and docs."
-order: 20
+id: guide/setup
+title: Environment Setup
+description: Prerequisites, local development workflow, build scripts, and documentation generation commands.
+section: guide
+order: 2
+keywords:
+  - setup
+  - install
+  - npm ci
+  - dev
+  - build
 ---
 
-# Setup and builds
+<a id="prerequisites"></a>
+## Prerequisites
 
-<a name="local"></a>
+TxunOS pins its reference Node.js and npm versions in root `package.json` under `volta` (compatible with Node 22+ and Node 24 native TypeScript execution).
 
-## Local environment
+```bash title="Verify runtime versions"
+node -v
+npm -v
+```
 
-Use the Node and npm versions declared in the root package's Volta configuration. From the repository root, install the locked workspaces and start Nuxt. Use the local URL printed by Nuxt; localhost supports the secure-context browser APIs used in development.
+<a id="installation"></a>
+## Installation and Local Dev
 
-```bash
+Running `npm ci` at the repository root installs all npm workspaces and automatically executes `postinstall` (`nuxt prepare` followed by `docs:generate`).
+
+```bash title="Install dependencies and start dev server"
 npm ci
 npm run dev
 ```
 
-<a name="builds"></a>
+Open `http://localhost:3000` in your browser once the dev server is ready.
 
-## Build outputs
+> [!TIP]
+> In a clean checkout, `nuxt prepare` generates Nuxt types before `docs:generate` reads them to extract the API reference. The root `postinstall` enforces this order.
 
-The normal build writes to the root `.output`. GitHub Pages uses the `/txun/` base and validates its static index. The separate docs build writes to `sites/docs/.output/public` (see [maintenance](maintenance.md#deployment)).
+<a id="common-commands"></a>
+## Common Commands
 
-```bash
-npm run build
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start the TxunOS development server |
+| `npm run build` | Generate docs assets and build TxunOS for production |
+| `npm run preview` | Preview the production TxunOS build locally |
+| `npm run docs:generate` | Regenerate Markdown pages, TypeScript API data, and search indexes |
+| `npm run docs:verify` | Validate JA/EN parity, links, anchors, API extraction, and sample types |
+| `npm run dev --workspace @txun/docs-site` | Run the standalone external docs site (`sites/docs`) in dev mode |
+| `npm run docs:build` | Generate docs data and statically generate `sites/docs` (SSG) |
+| `npm run lint` | Run ESLint across the repository |
+| `npm run typecheck` | Run Nuxt TypeScript typecheck |
+| `npm run test:unit -- --run` | Run Vitest unit tests |
+| `npm run test:nuxt -- --run` | Run Vitest Nuxt integration tests |
+| `npm run pack:workspaces` | Dry-run `npm pack` across all workspaces |
+
+<a id="github-pages-build"></a>
+## GitHub Pages Subpath Build
+
+Validate the `/txun/` subpath build and output integrity using:
+
+```bash title="GitHub Pages preset build & verification"
 NUXT_APP_BASE_URL=/txun/ npm run build -- --preset github_pages
 node scripts/check-pages-index.mjs .output/public/index.html
-npm run docs:build
-npm run docs:verify:site
 ```
+
+For external documentation deployment on Cloudflare Pages, see [Testing, CI & External Deployment](./testing-ci.md#cloudflare-pages).

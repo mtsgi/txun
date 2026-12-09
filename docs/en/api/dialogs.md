@@ -1,27 +1,28 @@
 ---
-title: "Shared dialogs"
-description: "Prompt, confirm and select files with the desktop shell dialogs."
-order: 140
+id: api/dialogs
+title: Dialogs
+description: API reference for window-scoped confirm/prompt/alert dialogs (useWindowDialog) and shared file picker/save dialogs (useFileDialog).
+section: api
+order: 5
+apiGroup: dialogs
+keywords:
+  - useWindowDialog
+  - useFileDialog
+  - confirm
+  - prompt
+  - alert
+  - destructive
 ---
 
-# Shared dialogs
+<a id="window-dialog"></a>
+## Window Dialogs (`useWindowDialog`)
 
-<a name="window"></a>
+Call `useWindowDialog(props.windowId)` inside app components and `await` `prompt`, `confirm`, or `alert`. Pending requests are automatically cancelled (`null` / `false`) if the owning window closes.
 
-## Window dialog
+> [!WARNING]
+> Always set `destructive: true` for delete or reset confirmations, capture the target before prompting, and verify the target still exists before mutating after confirmation.
 
-Use `useWindowDialog(windowId)` for `alert`, `confirm` and `prompt`. `confirm` resolves to a boolean; a cancelled prompt resolves to `null`. Use `destructive: true` for destructive operations, capture the target before opening the dialog and check that it is still valid after confirmation. The shell presents this API through `DesktopWindowDialog`.
+<a id="file-dialog"></a>
+## Shared File Dialog (`useFileDialog`)
 
-<a name="files"></a>
-
-## File dialog
-
-`useFileDialog().open` accepts open-file, open-directory and save-file modes. It can return a `FileDialogResult`, an array of results for multiselect, or `null` on cancellation. Results carry explicit mount references and can record an approved overwrite. The shell provides `DesktopFileDialog`; see the [working example](../cookbook/dialogs.md).
-
-<a name="reference"></a>
-
-## Generated reference
-
-Core declarations and selected public members from the current source revision.
-
-<!-- docs-api: dialogs -->
+Call `useFileDialog().open({ mode, filters, multiple, initialPath, mountId })` to launch the unified file picker, directory picker, or save-as dialog across OPFS internal drives and external mounts.

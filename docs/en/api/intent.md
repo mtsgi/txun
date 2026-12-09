@@ -1,39 +1,31 @@
 ---
-title: "Intent dispatch and reception"
-description: "Declare app capabilities, resolve candidates and deliver data to a window."
-order: 130
+id: api/intent
+title: Intent System
+description: API reference for useIntent, useAppIntent, useIntentStore, IntentRule, and generic IntentUrlCondition routing including txun://docs/... URLs.
+section: api
+order: 4
+apiGroup: intent
+keywords:
+  - useIntent
+  - useAppIntent
+  - useIntentStore
+  - IntentRule
+  - IntentUrlCondition
+  - txun://docs
 ---
 
-# Intent dispatch and reception
+<a id="url-patterns"></a>
+## Generic URL Pattern Conditions & Specificity
 
-<a name="registration"></a>
+In addition to filenames, extensions, and MIME types, `IntentRule` supports `urls` (`IntentUrlCondition[]`) to match URLs by scheme, an optional host, and an optional segment-boundary path prefix that requires a host.
 
-## Declare receiver rules
+- `Browser` uses the existing HTTP(S) URL association so standard web browsing remains isolated.
+- `Developer Docs` declares `{ scheme: 'txun', host: 'docs' }`, handling `txun://docs/<page-id>#<anchor>` via existing the `open` action and `url` items.
+- Apps declaring explicit `urls` are excluded when the incoming scheme/host does not match, ensuring uninstalled layers or malformed URLs safely resolve to `no-candidate` instead of falling through to Browser.
 
-Set `AppMeta.intents` with actions, an item kind and a window policy. File declarations support names, extensions, MIME types and priority. A rule may allow batching. URL declarations use `urls: [{ scheme, host?, pathPrefix? }]`. Scheme and host are case-insensitive. A path prefix requires a host and matches whole path segments. A URL rule with no condition is the legacy HTTP(S) association. Custom schemes require an explicit matching declaration.
+<a id="receiving-intents"></a>
+## Receiving Intents & Window Lifecycle
 
-<a name="dispatch"></a>
+Register a receiver inside `<script setup>` with `useAppIntent(props.windowId, receiver)`. The provided `AbortSignal` aborts automatically if the window closes while handling an async Intent.
 
-## Resolve and dispatch
-
-Use `useIntent(sourceWindowId)` from the sender. `resolveCandidates` inspects registered capabilities. `dispatchIntent` resolves current file metadata, considers saved associations and can ask the user to choose. Inspect the returned item results in input order, including `no-candidate`, `cancelled`, `failed` and `delivered`. Preference persistence failures are reported separately as `preferenceError`.
-
-<a name="receive"></a>
-
-## Receive and reuse
-
-Use `useAppIntent(windowId, receive, ready?)` in the app component setup. Await startup in the optional readiness callback, and check the receiver's abort signal before applying asynchronous results. Delivery can reuse a window on the active desktop or across desktops, depending on the user's preference. A successful dispatch records delivery to the receiver. The receiving app owns presentation and subsequent work.
-
-<a name="docs-url"></a>
-
-## Open Developer Docs
-
-Send `open` with a URL item such as `txun://docs/api/filesystem#operations`. In Terminal use `intent open txun://docs/api/filesystem#operations`. The page ID is stable across locales. The Layer must be present in the host; HTTP(S) continue to use the browser association. See the [complete recipe](../cookbook/intents.md).
-
-<a name="reference"></a>
-
-## Generated reference
-
-Core declarations and selected public members from the current source revision.
-
-<!-- docs-api: intent -->
+See the [Intent Integration Cookbook](../cookbook/intent-integration.md#declaring-rules) for verified end-to-end snippets.

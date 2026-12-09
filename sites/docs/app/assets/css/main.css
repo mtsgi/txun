@@ -1,16 +1,14 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+@import "@docs-engine-runtime/styles.css";
+@source "../../../../../packages/docs-engine/viewer";
 
-:root {
-  color-scheme: light;
-  font-family: system-ui, sans-serif;
-}
-
-html.dark {
-  color-scheme: dark;
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  margin: 0;
+  font-family: 'Inter', 'Noto Sans JP', system-ui, -apple-system, sans-serif;
   background: var(--ui-bg);
+  color: var(--ui-text);
 }

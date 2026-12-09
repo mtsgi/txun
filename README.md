@@ -12,8 +12,8 @@
 
 ## 開発者ドキュメント
 
-TxunOS のランチャーから Developer Docs を起動できます。原本は [日本語](docs/ja/index.md) と [English](docs/en/index.md) で閲覧できます。
-ドキュメントの追加・検証と Cloudflare Pages の設定は [運用ガイド](docs/ja/guide/maintenance.md) を参照してください。
+TxunOS のランチャーから Developer Docs を起動できます。原本は [日本語](docs/ja/guide/getting-started.md) と [English](docs/en/guide/getting-started.md) で閲覧できます。
+ドキュメントの追加・検証と Cloudflare Pages の設定は [運用ガイド](docs/ja/guide/testing-ci.md#cloudflare-pages) を参照してください。
 
 ## 特徴
 

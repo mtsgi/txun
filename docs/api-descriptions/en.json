@@ -1,0 +1,444 @@
+{
+  "window-manager.useWindowManager": {
+    "summary": "Composable wrapping window lifecycle actions together with color mode (useColorMode) and locale (useI18n) synchronization.",
+    "returns": "Returns reactive app and window lists and actions that keep the shell in sync.",
+    "members": {
+      "openApp": "Open a registered app by ID. Returns undefined when the app is missing.",
+      "setLocale": "Update both desktop state and Nuxt i18n.",
+      "setTheme": "Update both desktop state and Nuxt UI color mode."
+    }
+  },
+  "window-manager.useVirtualDesktop": {
+    "summary": "Composable managing virtual desktop creation, removal, switching, cross-desktop window movement, and Overview (Mission Control) visibility.",
+    "members": {
+      "switchDesktop": "Switch to a virtual desktop by ID.",
+      "moveWindowToDesktop": "Pass the window ID and destination desktop ID.",
+      "openOverview": "Open the Mission Control style Overview."
+    }
+  },
+  "window-manager.useDesktopStore": {
+    "summary": "Single source of truth Pinia store for TxunOS, holding registered apps, open windows, virtual desktops, appearance, taskbar, and shortcut settings.",
+    "members": {
+      "registerApp": "Register AppMeta from a layer plugin for launcher discovery and Intent resolution.",
+      "openWindow": "Open a window and return the ID used for owned dialogs and receivers.",
+      "closeWindow": "Close the window by ID. Closing it also ends the Intent receiver lifecycle."
+    }
+  },
+  "window-manager.useShortcuts": {
+    "summary": "Composable exposing OS-wide keyboard shortcut definitions, custom bindings, and conversion to Nuxt UI defineShortcuts syntax."
+  },
+  "window-manager.useLauncher": {
+    "summary": "Manage launcher visibility and search state, and initialize launcher behavior."
+  },
+  "window-manager.useSpotlight": {
+    "summary": "Composable powering Spotlight quick search across registered apps and open windows."
+  },
+  "window-manager.AppMeta": {
+    "summary": "App registration metadata passed to useDesktopStore().registerApp(), declaring ID, i18n nameKey, icon, global component name, default size, and Intent rules.",
+    "members": {
+      "id": "Unique application ID within the host.",
+      "component": "Nuxt component registration name. Match the Apps prefix and component filename.",
+      "intents": "Supported actions, data kinds, matching conditions and window policy."
+    }
+  },
+  "window-manager.WindowState": {
+    "summary": "Runtime state of an open window including geometry, zIndex, minimized/maximized flags, virtual desktop assignment, and launch arguments."
+  },
+  "window-manager.VirtualDesktop": {
+    "summary": "Metadata interface representing a single virtual desktop workspace."
+  },
+  "window-manager.AppIconColor": {
+    "summary": "Union of Tailwind color names supported for app icon backgrounds and taskbar accent styling."
+  },
+  "window-manager.DesktopState": {
+    "summary": "Root state tree interface managed by useDesktopStore."
+  },
+  "window-manager.WindowBounds": {
+    "summary": "Pure geometry interface representing window top-left coordinates (x, y) and dimensions (width, height)."
+  },
+  "window-manager.TaskbarInsets": {
+    "summary": "Four-edge inset values (in pixels) occupied by the taskbar for computing usable desktop workspace area."
+  },
+  "window-manager.SnapZone": {
+    "summary": "Identifier union for the six directional edge snap zones plus the maximize zone."
+  },
+  "window-manager.detectSnapZone": {
+    "summary": "Pure function that determines the target snap zone from cursor coordinates and viewport dimensions, or null when outside snap thresholds."
+  },
+  "window-manager.applySnapZone": {
+    "summary": "Pure function computing target window bounds for a given snap zone while respecting taskbar insets."
+  },
+  "window-manager.clampPosition": {
+    "summary": "Pure function clamping window coordinates so at least minVisible pixels remain accessible inside the workspace."
+  },
+  "window-manager.cascadePosition": {
+    "summary": "Pure function computing staggered initial bounds for newly opened windows based on existing window count."
+  },
+  "window-manager.ShortcutActionId": {
+    "summary": "Union of customizable OS shell shortcut action identifiers."
+  },
+  "window-manager.ShortcutDefinition": {
+    "summary": "Descriptor for a shell shortcut action including category, i18n keys, and default key combo."
+  },
+  "window-manager.toDefineShortcutKey": {
+    "summary": "Pure helper converting a TxunOS shortcut string into Nuxt UI defineShortcuts format."
+  },
+  "filesystem.useFileSystem": {
+    "summary": "Explicit-reference (FileRef) file system composable unifying OPFS internal drives and external File System Access API mounts.",
+    "returns": "Returns reactive mount state, mount-scoped file operations and change subscriptions.",
+    "members": {
+      "restoreMounts": "Wait for mount restoration before accessing drive information during startup.",
+      "readTextFile": "Read the file addressed by a FileRef as text.",
+      "readFileBlob": "Return a File for uploads and previews.",
+      "writeTextFile": "Write text to a FileRef. Pass the overwrite option when replacement is authorized.",
+      "subscribe": "Subscribe to filesystem changes and receive an unsubscribe function."
+    }
+  },
+  "filesystem.useFileSystemStore": {
+    "summary": "Pinia store managing drive persistence, serialized Web Locks mutations, directory/file I/O, and change subscriptions."
+  },
+  "filesystem.useFileFavorites": {
+    "summary": "Composable managing pinned favorite directories shared across File Manager and the common File Dialog."
+  },
+  "filesystem.sameFileRef": {
+    "summary": "Utility comparing two FileRef values for equality by mountId and normalized path.",
+    "params": {
+      "a": "First mount-scoped reference.",
+      "b": "Second mount-scoped reference."
+    },
+    "returns": "True when both the mount ID and the path match."
+  },
+  "filesystem.useDriveManagement": {
+    "summary": "UI-oriented composable handling internal drive creation, renaming, deletion, and external mount attachment with confirmation dialogs.",
+    "params": {
+      "windowId": "Window owning drive-management prompts and confirmations."
+    },
+    "members": {
+      "create": "Create an internal drive after prompting for its name.",
+      "addExternal": "Add an external mount with the browser directory picker.",
+      "items": "Return the menu items available for the given mount."
+    }
+  },
+  "filesystem.useFileSystemMessages": {
+    "summary": "Composable translating DesktopFileSystemError instances and error codes into localized UI messages."
+  },
+  "filesystem.DEFAULT_MOUNT_ID": {
+    "summary": "Constant mount ID identifying the built-in default OPFS internal drive."
+  },
+  "filesystem.FileRef": {
+    "summary": "Explicit reference uniquely addressing a file or directory across drives via mountId and absolute path.",
+    "members": {
+      "mountId": "The ID of the drive containing the entry.",
+      "path": "An absolute path within the mount, rooted at /."
+    }
+  },
+  "filesystem.FileSystemMount": {
+    "summary": "Descriptor for an internal OPFS drive or external mounted directory including permission and availability state."
+  },
+  "filesystem.FileSystemEntry": {
+    "summary": "Metadata entry for a file or directory returned by listDirectory() and stat()."
+  },
+  "filesystem.FileSystemChange": {
+    "summary": "Discriminated union of file and mount mutation events emitted to subscribe() listeners."
+  },
+  "filesystem.FileSystemErrorCode": {
+    "summary": "Normalized error code union distinguishing file system failure reasons."
+  },
+  "filesystem.FileTransferOptions": {
+    "summary": "Options for copy and move operations including overwrite policy, AbortSignal cancellation, and progress reporting."
+  },
+  "filesystem.StoragePersistence": {
+    "summary": "Browser persistent storage status derived from navigator.storage.persisted()."
+  },
+  "filesystem.DesktopFileSystemError": {
+    "summary": "Structured error class carrying a FileSystemErrorCode and optional target path."
+  },
+  "filesystem.mapFileSystemError": {
+    "summary": "Helper normalizing browser DOMException and unknown errors into DesktopFileSystemError."
+  },
+  "filesystem.normalizeFsPath": {
+    "summary": "Normalizes separators, dot segments (. and ..), and repeated slashes into a leading-slash absolute path."
+  },
+  "filesystem.joinFsPath": {
+    "summary": "Joins a base path with additional segments and returns a normalized absolute path."
+  },
+  "filesystem.resolveFsPath": {
+    "summary": "Resolves a relative or absolute target path against a current working directory."
+  },
+  "filesystem.dirnameFsPath": {
+    "summary": "Returns the parent directory path for a given absolute file system path."
+  },
+  "filesystem.basenameFsPath": {
+    "summary": "Returns the trailing file or directory name of an absolute path."
+  },
+  "filesystem.isValidFsEntryName": {
+    "summary": "Validates that a single file or directory name contains no path separators, traversal segments, or null bytes."
+  },
+  "intent.useIntent": {
+    "summary": "Composable for resolving candidate apps, prompting app selection when needed, and dispatching Intents across windows.",
+    "params": {
+      "sourceWindowId": "Sender window ID. It can also be set per dispatch."
+    },
+    "returns": "Returns candidate inspection and asynchronous dispatch functions.",
+    "members": {
+      "resolveCandidates": "Find matching candidates from registered receiver rules.",
+      "dispatchIntent": "Apply associations, deliver to windows and report results in input order."
+    }
+  },
+  "intent.useAppIntent": {
+    "summary": "Composable registered inside an app component setup to receive window-targeted Intents with automatic AbortSignal lifecycle management.",
+    "params": {
+      "windowId": "The window that owns this receiver.",
+      "receive": "Receives the Intent and an AbortSignal tied to window closure.",
+      "ready": "Optional startup callback that must complete before delivery."
+    },
+    "returns": "Registers during setup. Receiver teardown follows the component scope."
+  },
+  "intent.useIntentStore": {
+    "summary": "Pinia store persisting default app associations, window reuse scope, chooser modal queue, and per-window delivery inboxes."
+  },
+  "intent.IntentAction": {
+    "summary": "Standard Intent actions (open, view, edit, play) extensible with custom layer-defined action names."
+  },
+  "intent.IntentData": {
+    "summary": "Discriminated union of data payloads passed between apps: file, directory, text, or url."
+  },
+  "intent.Intent": {
+    "summary": "Intent request pairing an IntentAction with an ordered list of IntentData items."
+  },
+  "intent.IntentUrlCondition": {
+    "summary": "Match a scheme and optionally narrow it by host and path prefix. A prefix requires a host and matches whole path segments.",
+    "members": {
+      "scheme": "Accepted URL scheme. Matching is case-insensitive.",
+      "host": "Host name. Required when a path prefix is specified.",
+      "pathPrefix": "Match path prefixes on whole segment boundaries."
+    }
+  },
+  "intent.IntentRule": {
+    "summary": "Capability declaration on AppMeta.intents specifying supported actions, kind, file/MIME/URL filters, priority, and window reuse strategy.",
+    "members": {
+      "actions": "Actions accepted by this rule.",
+      "kind": "The kind of Intent item.",
+      "urls": "URL scheme, host and path conditions.",
+      "window": "Choose whether to launch a new window or reuse an eligible existing window.",
+      "batch": "Allow several items to be delivered together to the same receiver."
+    }
+  },
+  "intent.IntentKey": {
+    "summary": "Canonical tuple of action, kind, format, and normalized value shared by candidate resolution and default app settings."
+  },
+  "intent.IntentDefault": {
+    "summary": "Persisted user preference mapping an IntentKey to a default receiver appId."
+  },
+  "intent.IntentCandidate": {
+    "summary": "Matched candidate app paired with its IntentRule, computed specificity score, and priority."
+  },
+  "intent.IntentDispatchOptions": {
+    "summary": "Options for dispatchIntent() controlling sourceWindowId tracking, forced chooser UI (chooseApp), or explicit target appId."
+  },
+  "intent.IntentDispatchResult": {
+    "summary": "Aggregated delivery status, per-item delivery outcomes in input order, and optional preference persistence error.",
+    "members": {
+      "items": "Per-item delivery results in input order.",
+      "status": "Overall outcome. Inspect items for each supplied target.",
+      "preferenceError": "Association persistence error, reported separately from the delivery results."
+    }
+  },
+  "intent.IntentReceiver": {
+    "summary": "Window-scoped callback receiving delivered Intents along with an AbortSignal aborted when the window closes."
+  },
+  "intent.IntentReuseScope": {
+    "summary": "Search scope when reusing existing windows for an Intent: current virtual desktop only or all desktops."
+  },
+  "intent.IntentSourceClosed": {
+    "summary": "Error class indicating that the originating window closed before Intent delivery completed."
+  },
+  "intent.intentKeys": {
+    "summary": "Pure function deriving candidate IntentKeys from concrete IntentData ordered from most specific to least specific."
+  },
+  "intent.declaredIntentKeys": {
+    "summary": "Convert declared receiver conditions into association keys. URL conditions use a canonical string containing the scheme, host and path.",
+    "params": {
+      "action": "Action for the generated keys.",
+      "rule": "Receiver rule declared by the app."
+    }
+  },
+  "intent.matchingIntentKeys": {
+    "summary": "Derive candidate keys used to compare specific associations and fallbacks in Settings.",
+    "params": {
+      "key": "Association key to compare in Settings."
+    },
+    "returns": "Returns candidates in order from the supplied condition to broader fallbacks."
+  },
+  "intent.resolveIntentCandidates": {
+    "summary": "Pure function resolving and sorting candidate apps by specificity and priority for the given IntentKeys."
+  },
+  "intent.preferredIntentCandidate": {
+    "summary": "Selects either a stored default or the single highest-ranked matching candidate, returning undefined on ties or unsupported formats."
+  },
+  "dialogs.useWindowDialog": {
+    "summary": "Composable returning async prompt, confirm, and alert dialog helpers scoped to a window or the entire desktop.",
+    "params": {
+      "windowId": "Owning window ID. Omit it for a desktop-level dialog."
+    },
+    "members": {
+      "prompt": "Read a value, or return null on cancellation.",
+      "confirm": "Return true on confirmation and false on cancellation.",
+      "alert": "Wait until the alert is dismissed."
+    }
+  },
+  "dialogs.useWindowDialogStore": {
+    "summary": "Pinia store managing the FIFO dialog request queue and automatically cancelling dialogs when their owner window closes."
+  },
+  "dialogs.WindowDialogApi": {
+    "summary": "Method interface returned by useWindowDialog() providing prompt, confirm, and alert."
+  },
+  "dialogs.WindowDialogOptions": {
+    "summary": "Common dialog options specifying title, description, confirm label, and optional owner windowId."
+  },
+  "dialogs.WindowConfirmOptions": {
+    "summary": "Confirmation dialog options adding cancelLabel and destructive styling flag."
+  },
+  "dialogs.WindowPromptOptions": {
+    "summary": "Text input dialog options supporting initialValue, placeholder, allowEmpty, and synchronous validation."
+  },
+  "dialogs.useFileDialog": {
+    "summary": "Composable for opening the shared file picker, directory picker, or save-as dialog.",
+    "members": {
+      "open": "Return one reference, an array of selected references or null on cancellation."
+    }
+  },
+  "dialogs.useFileDialogStore": {
+    "summary": "Pinia store coordinating file dialog visibility, current directory, extension filters, and Promise resolution."
+  },
+  "dialogs.FileDialogOptions": {
+    "summary": "Configuration passed to useFileDialog().open() including mode (open-file / open-directory / save-file), filters, multiple selection, and initial path."
+  },
+  "dialogs.FileDialogResult": {
+    "summary": "Confirmed file or directory selection containing mountId, path, and optional overwrite confirmation flag.",
+    "members": {
+      "overwrite": "True when the user explicitly approves replacing a selected save target."
+    }
+  },
+  "notifications-clipboard.useDesktopNotification": {
+    "summary": "Composable displaying desktop toast notifications via Nuxt UI and recording notification events for Screen Time.",
+    "members": {
+      "notify": "Send a shell toast. Supplying an app ID also updates the notification event used for tracking.",
+      "lastNotificationEvent": "The most recent app notification event for tracking."
+    }
+  },
+  "notifications-clipboard.DesktopNotificationEvent": {
+    "summary": "Event payload capturing the originating appId and timestamp of a desktop notification."
+  },
+  "notifications-clipboard.useClipboard": {
+    "summary": "Composable exposing clipboard history, copy helpers, destructive clear confirmation, and active input insertion.",
+    "members": {
+      "copyText": "Store text in history and sync to the native clipboard when configured and permitted.",
+      "pasteEntry": "Paste an entry into the current or supplied editable element."
+    }
+  },
+  "notifications-clipboard.useClipboardStore": {
+    "summary": "Pinia store managing text, HTML, image, and file clipboard entries, pinning, IndexedDB persistence, and native clipboard sync."
+  },
+  "notifications-clipboard.insertTextToActiveElement": {
+    "summary": "Utility inserting text at the caret selection of an active input, textarea, or contenteditable element."
+  },
+  "notifications-clipboard.ClipboardType": {
+    "summary": "Union of supported clipboard entry content types (text, image, files, html)."
+  },
+  "notifications-clipboard.ClipboardEntry": {
+    "summary": "Interface representing a single clipboard history entry with preview, metadata, pin status, and creation timestamp."
+  },
+  "notifications-clipboard.ClipboardEntryMetadata": {
+    "summary": "Optional metadata attached to clipboard entries such as MIME type, dimensions, or file paths."
+  },
+  "notifications-clipboard.ClipboardState": {
+    "summary": "State tree interface managed by useClipboardStore."
+  },
+  "devices-storage.useDesktopStorage": {
+    "summary": "Composable providing JSON-safe IndexedDB persistence (saveState, loadState, deleteState) against the txunos desktop store.",
+    "members": {
+      "loadState": "Read a key, or return null when it has no saved value.",
+      "saveState": "Persist a structured-cloneable value under an app-specific key.",
+      "deleteState": "Delete the settings stored under the supplied key."
+    }
+  },
+  "devices-storage.useDeviceStore": {
+    "summary": "Pinia store managing connected Web Bluetooth, WebHID, Web Serial, and Gamepad API devices.",
+    "members": {
+      "connectBluetooth": "Request and connect a Bluetooth device from a user action.",
+      "connectHid": "Select a HID device when the browser and permissions allow it.",
+      "connectSerial": "Ask the user to select a serial port."
+    }
+  },
+  "devices-storage.BluetoothDeviceMeta": {
+    "summary": "Metadata for a connected Web Bluetooth device (id and display name)."
+  },
+  "devices-storage.HidDeviceMeta": {
+    "summary": "Metadata for a connected WebHID device including vendorId, productId, and productName."
+  },
+  "devices-storage.SerialPortMeta": {
+    "summary": "Metadata for an attached Web Serial port including label and optional USB IDs."
+  },
+  "devices-storage.GamepadState": {
+    "summary": "Live snapshot of a connected gamepad including connection status, buttons, and analog axes."
+  },
+  "devices-storage.DeviceState": {
+    "summary": "Root state interface holding all connected device lists in useDeviceStore."
+  },
+  "devices-storage.useCameraStore": {
+    "summary": "Pinia store managing MediaDevices enumeration, active camera streams, constraints, and ImageCapture controls.",
+    "members": {
+      "startStream": "Start a media stream, optionally for a specific device ID.",
+      "stopStream": "Stop tracks and release the camera.",
+      "capturePhoto": "Return a captured photo URL, or null when capturing is unavailable."
+    }
+  },
+  "devices-storage.CameraDevice": {
+    "summary": "Descriptor for an available video input device including deviceId, label, and facing mode."
+  },
+  "devices-storage.CameraSettings": {
+    "summary": "Active video track settings such as resolution, frame rate, and zoom level."
+  },
+  "devices-storage.checkImageCaptureSupport": {
+    "summary": "Utility returning whether the current browser supports the ImageCapture API."
+  },
+  "devices-storage.usePwaInstall": {
+    "summary": "Composable exposing PWA installability, standalone installation status, and the install prompt trigger."
+  },
+  "components.DesktopShell": {
+    "summary": "Top-level OS desktop shell integrating wallpaper, windows, taskbar, launcher, spotlight, dialogs, and Intent chooser."
+  },
+  "components.DesktopAppWindow": {
+    "summary": "Interactive window frame providing dragging, resizing, 8-way snap zones, titlebar controls, and a container-type: inline-size content root.",
+    "members": {
+      "window": "State of the window being displayed, moved or resized.",
+      "taskbarInsets": "Viewport insets reflecting the taskbar position and size."
+    }
+  },
+  "components.DesktopWindowDialog": {
+    "summary": "Global modal host subscribed to useWindowDialogStore to render queued prompt, confirm, and alert dialogs."
+  },
+  "components.DesktopFileDialog": {
+    "summary": "Shared file browser and save dialog bound to useFileDialogStore across internal OPFS and external mounts."
+  },
+  "components.DesktopIntentChooser": {
+    "summary": "App selection modal presenting recommended and fallback receivers with one-time or default association choices."
+  },
+  "components.DesktopClipboardHistory": {
+    "summary": "Quick clipboard history overlay triggered via shortcut or taskbar."
+  },
+  "components.DesktopEditableContextMenu": {
+    "summary": "Context menu for editable inputs providing cut, copy, paste, and clipboard history insertion.",
+    "members": {
+      "openMenu": "Open the editing menu for the event position and target element.",
+      "closeMenu": "Dismiss the current editing menu."
+    }
+  },
+  "components.DesktopTaskBar": {
+    "summary": "Configurable OS taskbar supporting four screen edges, sizing, launcher button, running windows, clock flyout, and desktop switcher."
+  },
+  "components.DesktopAppLauncher": {
+    "summary": "App launcher panel supporting registered app grids, search filtering, and custom folders."
+  }
+}

@@ -1,33 +1,29 @@
 ---
-title: "Filesystem, OPFS and FileRef"
-description: "Use explicit mount-scoped file references with the desktop filesystem."
-order: 120
+id: api/filesystem
+title: File System, OPFS & FileRef
+description: API reference for useFileSystem, FileRef, OPFS internal drives, external mounts, error codes, and path utilities.
+section: api
+order: 3
+apiGroup: filesystem
+keywords:
+  - useFileSystem
+  - useFileSystemStore
+  - FileRef
+  - OPFS
+  - normalizeFsPath
+  - DesktopFileSystemError
 ---
 
-# Filesystem, OPFS and FileRef
+<a id="fileref-model"></a>
+## Explicit Reference Model (`FileRef`)
 
-<a name="mounts"></a>
+TxunOS file system APIs never rely on an implicit global drive. Every operation accepts an explicit `FileRef` (`{ mountId, path }`).
 
-## Mounts and references
+- The built-in OPFS drive uses the constant `DEFAULT_MOUNT_ID`.
+- External mounts opened via the File System Access API share the exact same `useFileSystem()` methods for reading, writing, copying, and moving files.
 
-A `FileRef` contains a `mountId` and `path`. Paths are absolute within a mount, so `/` means that mount's root. `defaultMountId` identifies the default OPFS drive; the filesystem also supports named internal drives and mounted external directories when the browser offers directory access. Keep the mount ID alongside the path in navigation, favorites, dialogs and Intent.
+<a id="error-and-subscriptions"></a>
+## Error Classification & Change Subscriptions
 
-<a name="operations"></a>
-
-## Read, write and transfer
-
-Await `restoreMounts` before resolving drives on startup. Use `listDirectory` and `stat` to inspect entries, then `readTextFile` or `readFileBlob` depending on how the contents are used. Writes, copy and move take explicit destination references; pass `overwrite: true` only after the intended overwrite is confirmed. Subscribe to changes for live listings and unsubscribe when the component scope ends. See the [read and write recipe](../cookbook/files.md).
-
-<a name="permissions"></a>
-
-## Permissions and failure
-
-Request external directory handles or permission in response to a user gesture. Report `DesktopFileSystemError.code` and allow a retry when the missing permission can be restored. OPFS is origin-scoped; estimate and request storage persistence through the API and treat browser quota and persistence as variable.
-
-<a name="reference"></a>
-
-## Generated reference
-
-Core declarations and selected public members from the current source revision.
-
-<!-- docs-api: filesystem -->
+- Failures are normalized to `DesktopFileSystemError` with a typed `code: FileSystemErrorCode`, convertible to localized user messages via `useFileSystemMessages()`.
+- Subscribe to cross-window file mutations using `useFileSystem().subscribe(listener)`. See the [File Operations Cookbook](../cookbook/file-operations.md#open-and-read) for a complete example.
