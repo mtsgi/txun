@@ -275,6 +275,7 @@ function onResizeStart(e: MouseEvent, dir: ResizeDir) {
 <template>
   <div
     class="app-window"
+    :data-txun-window-id="window.id"
     :class="{ 'is-animated': !isDragging && !isResizing }"
     :style="windowStyle"
     v-bind="$attrs"

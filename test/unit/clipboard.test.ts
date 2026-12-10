@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, beforeEach } from 'vitest'
+import { useDesktopStore } from '../../layers/core/app/stores/desktop'
+import { useWindowDialogStore } from '../../layers/core/app/stores/window-dialog'
 import { setActivePinia, createPinia } from 'pinia'
 import { useClipboardStore } from '../../layers/core/app/stores/clipboard'
 import { insertTextToActiveElement, useClipboard } from '../../layers/core/app/composables/useClipboard'
@@ -295,6 +297,89 @@ describe('Clipboard system (useClipboardStore & useClipboard)', () => {
       expect(input.selectionStart).toBe(16)
 
       document.body.removeChild(input)
+    })
+
+    it('limits direct and custom history paste to the active dialog or another available window', async () => {
+      const clipboard = useClipboard()
+      const store = useClipboardStore()
+      const desktop = useDesktopStore()
+      const dialogs = useWindowDialogStore()
+      const app = { id: 'test', name: 'Test', nameKey: 'test', component: 'Test', icon: '', defaultWidth: 500, defaultHeight: 400 }
+      const other = desktop.openWindow(app)
+      const owner = desktop.openWindow(app)
+      const wrapper = document.createElement('div')
+      wrapper.innerHTML = `
+        <div data-txun-window-id="${other}"><input id="other"></div>
+        <div data-txun-window-id="${owner}">
+          <div inert><input id="app"></div>
+          <div id="parent" inert><input id="lower"></div>
+          <div id="dialog"><input id="upper"></div>
+        </div>`
+      document.body.appendChild(wrapper)
+      const input = (id: string) => wrapper.querySelector<HTMLInputElement>('#' + id)!
+      const parent = dialogs.requestFile(owner, { kind: 'save-file', options: {} })
+      wrapper.querySelector('#parent')!.setAttribute('data-dialog-id', String(dialogs.activeFor(owner)!.id))
+      const nested = dialogs.prompt({ windowId: owner }, dialogs.activeFor(owner)!.id)
+      const surface = wrapper.querySelector('#dialog')!
+      surface.setAttribute('data-dialog-id', String(dialogs.activeFor(owner)!.id))
+      const entries = [
+        store.copyText('Text'),
+        store.copyText('HTML', { html: '<b>HTML</b>' }),
+        store.copyImage('data:image/png;base64,AA==', { syncNative: false }),
+        store.copyFiles(['/item'], { mountId: 'drive' })
+      ]
+      const desktopEvents: string[] = []
+      const dialogEvents: string[] = []
+      const eventTypes = ['text', 'image', 'files']
+      const recordDesktop = (event: Event) => {
+        desktopEvents.push(event.type)
+      }
+      const recordDialog = (event: Event) => {
+        dialogEvents.push(event.type)
+      }
+      for (const type of eventTypes) {
+        window.addEventListener('txun:clipboard-paste-' + type, recordDesktop)
+        surface.addEventListener('txun:clipboard-paste-' + type, recordDialog)
+      }
+      try {
+        store.setLastEditableTarget(input('lower'))
+        for (const entry of entries) {
+          expect(clipboard.pasteEntry(entry, input('app'))).toBe(false)
+          expect(clipboard.pasteEntry(entry, input('lower'))).toBe(false)
+          expect(clipboard.pasteEntry(entry)).toBe(false)
+        }
+        expect(insertTextToActiveElement('Blocked', input('lower'))).toBe(false)
+        input('upper').focus()
+        for (const entry of entries) expect(clipboard.pasteEntry(entry)).toBe(true)
+        expect(input('upper').value).toBe('TextHTML')
+        expect(dialogEvents).toEqual(['text', 'text', 'image', 'files'].map(type => 'txun:clipboard-paste-' + type))
+        expect(desktopEvents).toEqual([])
+        expect(clipboard.pasteEntry(entries[0]!, input('other'))).toBe(true)
+        expect(desktopEvents).toEqual(['txun:clipboard-paste-text'])
+        desktop.minimizeWindow(other)
+        expect(clipboard.pasteEntry(entries[0]!, input('other'))).toBe(false)
+        desktop.restoreWindow(other)
+        desktop.addVirtualDesktop()
+        desktop.moveWindowToDesktop(other, desktop.virtualDesktops.at(-1)!.id)
+        expect(clipboard.pasteEntry(entries[0]!, input('other'))).toBe(false)
+        desktop.closeWindow(owner)
+        await expect(parent).resolves.toBeNull()
+        await expect(nested).resolves.toBeNull()
+      } finally {
+        for (const type of eventTypes) window.removeEventListener('txun:clipboard-paste-' + type, recordDesktop)
+        wrapper.remove()
+      }
+    })
+
+    it('blocks hidden direct targets', () => {
+      const wrapper = document.createElement('div')
+      const input = document.createElement('input')
+      wrapper.style.display = 'none'
+      wrapper.append(input)
+      document.body.append(wrapper)
+      expect(insertTextToActiveElement('Blocked', input)).toBe(false)
+      expect(input.value).toBe('')
+      wrapper.remove()
     })
 
     it('captures active input element automatically with captureCurrentActiveElement', () => {

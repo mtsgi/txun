@@ -22,3 +22,5 @@ keywords:
 ## Clipboard History & Insertion (`useClipboard`)
 
 `useClipboard()` exposes history queries, IndexedDB persistence, native clipboard sync, destructive clear confirmations, and `insertTextToActiveElement()` for inserting text directly at the active input caret.
+
+History paste uses an eligible focused input or restores the last input in the current window. Hidden windows and content behind a modal are ineligible. Clipboard paste events directed to a dialog stay within its surface. Normal app paste events continue to use the desktop window.

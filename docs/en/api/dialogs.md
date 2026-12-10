@@ -29,6 +29,8 @@ Regular requests, including file dialogs, appear in arrival order within each wi
 
 `useFileDialog(windowId)` opens a dialog sized to the owning window. Files and directories are identified by `{ mountId, path }`. Each method returns `null` on cancellation.
 
+In a short window, scroll within the dialog to reach the file list, inputs, and action buttons. The window controls remain in the title bar.
+
 | Operation | Confirmed result |
 | --- | --- |
 | `openFile(options?)` | A single file `FileRef` |

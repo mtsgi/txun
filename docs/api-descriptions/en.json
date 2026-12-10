@@ -360,7 +360,7 @@
     "summary": "Composable exposing clipboard history, copy helpers, destructive clear confirmation, and active input insertion.",
     "members": {
       "copyText": "Store text in history and sync to the native clipboard when configured and permitted.",
-      "pasteEntry": "Paste an entry into the current or supplied editable element."
+      "pasteEntry": "Paste an entry into an eligible input or app. Hidden windows and content behind a modal cannot receive it."
     }
   },
   "notifications-clipboard.useClipboardStore": {

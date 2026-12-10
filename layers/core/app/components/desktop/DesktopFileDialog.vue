@@ -551,4 +551,15 @@ onScopeDispose(() => {
     box-shadow: 4px 0 12px rgb(0 0 0 / 18%);
   }
 }
+@container window-dialog (max-height: 300px) {
+  .file-dialog { height: auto; min-height: 100%; }
+  .file-dialog-workspace { flex: none; min-height: 6rem; }
+  .file-dialog-workspace > .file-dialog-sidebar { height: auto; max-height: 9rem; }
+  .file-dialog-listing, .file-dialog-footer { overflow: visible; }
+  .file-dialog-footer { max-height: none; }
+}
+@container window-dialog (max-height: 300px) and (max-width: 520px) {
+  .file-dialog-workspace { flex-direction: column; }
+  .file-dialog-workspace > .file-dialog-sidebar { position: static; width: 100%; box-shadow: none; }
+}
 </style>

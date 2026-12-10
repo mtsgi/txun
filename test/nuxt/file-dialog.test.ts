@@ -4,6 +4,7 @@ import type { VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useFileDialog } from '#imports'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
+import { useClipboardStore } from '#layers/txunos-core/app/stores/clipboard'
 import { useWindowDialogStore } from '#layers/txunos-core/app/stores/window-dialog'
 import { DEFAULT_MOUNT_ID, useFileSystemStore } from '#layers/txunos-core/app/stores/filesystem'
 import type { FileSystemChange, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
@@ -228,6 +229,34 @@ describe('window scoped file dialogs', () => {
       await vi.waitFor(() => expect(files.get('.grid-item').text()).toBe('Renamed.txt'))
       expect(rename).toHaveBeenCalledWith(file, 'Renamed.txt')
     } finally {
+      desktop.closeWindow(owner)
+      files.unmount()
+    }
+  })
+
+  it('blocks custom file paste behind a dialog and accepts it again when the dialog closes', async () => {
+    const owner = desktop.openWindow(desktop.apps.find(app => app.id === 'file-manager')!)
+    const clipboard = useClipboardStore()
+    const source = { mountId: external, path: '/Shared.txt' }
+    const clip = clipboard.copyFiles([source.path], { mountId: source.mountId })
+    const copy = vi.spyOn(fs, 'copy').mockResolvedValue()
+    const files = await mountSuspended(FileManager, { props: { windowId: owner } })
+    const paste = () => window.dispatchEvent(new CustomEvent('txun:clipboard-paste-files', {
+      detail: { entry: clip, target: files.get('.file-manager').element }
+    }))
+    try {
+      const result = useFileDialog(owner).openDirectory()
+      paste()
+      await flushPromises()
+      expect(copy).not.toHaveBeenCalled()
+      dialogs.cancel(dialogs.activeFor(owner)!.id)
+      await expect(result).resolves.toBeNull()
+      paste()
+      await vi.waitFor(() => expect(copy).toHaveBeenCalledWith(
+        source, { mountId: internal, path: '/Shared.txt' }, expect.objectContaining({ overwrite: false })
+      ))
+    } finally {
+      clipboard.removeEntry(clip.id)
       desktop.closeWindow(owner)
       files.unmount()
     }

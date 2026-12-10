@@ -66,7 +66,10 @@ function openFullClipboardApp() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (!store.isQuickHistoryOpen || dialogs.active || dialogs.activeFor(desktopStore.topWindow?.id)) return
+  if (!store.isQuickHistoryOpen || dialogs.active) return
+  const front = desktopStore.topWindow
+  if (front && dialogs.activeFor(front.id)
+    && !(e.target instanceof Element && e.target.closest('.clipboard-history-panel'))) return
 
   if (e.key === 'Escape') {
     e.preventDefault()

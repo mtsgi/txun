@@ -4,6 +4,24 @@ import type { ClipboardEntry } from '../stores/clipboard'
 import { useWindowDialog } from './useWindowDialog'
 import type { WindowConfirmOptions } from './useWindowDialog'
 
+import { useDesktopStore } from '../stores/desktop'
+import { useWindowDialogStore } from '../stores/window-dialog'
+
+function isEditable(target: HTMLElement): boolean {
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+    || target.isContentEditable || target.hasAttribute('data-txun-editable')
+}
+
+function isAvailable(target: HTMLElement): boolean {
+  if (!target.isConnected || target.closest('[inert], [hidden], :disabled')) return false
+  const view = target.ownerDocument.defaultView
+  if (!view || view.getComputedStyle(target).visibility === 'hidden') return false
+  for (let ancestor: HTMLElement | null = target; ancestor; ancestor = ancestor.parentElement) {
+    if (view.getComputedStyle(ancestor).display === 'none') return false
+  }
+  return true
+}
+
 /**
  * 現在アクティブな入力要素へテキストを挿入するユーティリティ関数
  */
@@ -11,9 +29,10 @@ export function insertTextToActiveElement(text: string, targetEl?: HTMLElement |
   if (typeof document === 'undefined') return false
 
   const target = targetEl || (document.activeElement as HTMLElement | null)
-  if (!target) return false
+  if (!target || !isAvailable(target)) return false
 
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    if (target.readOnly) return false
     // input / textarea 要素
     const start = target.selectionStart ?? target.value.length
     const end = target.selectionEnd ?? target.value.length
@@ -21,7 +40,7 @@ export function insertTextToActiveElement(text: string, targetEl?: HTMLElement |
     const nextVal = val.substring(0, start) + text + val.substring(end)
     target.value = nextVal
     const nextCursor = start + text.length
-    target.setSelectionRange(nextCursor, nextCursor)
+    if (target.selectionStart !== null) target.setSelectionRange(nextCursor, nextCursor)
 
     // Vueのv-model等のリアクティビティを同期させるためのInput/Changeイベント発行
     target.dispatchEvent(new Event('input', { bubbles: true }))
@@ -33,25 +52,23 @@ export function insertTextToActiveElement(text: string, targetEl?: HTMLElement |
   if (target.isContentEditable) {
     // contenteditable 要素
     target.focus()
-    const selection = window.getSelection()
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0)
+    const selection = target.ownerDocument.getSelection()
+    if (selection) {
+      const document = target.ownerDocument
+      const range = selection.rangeCount ? selection.getRangeAt(0) : document.createRange()
+      if (!selection.rangeCount || !target.contains(range.commonAncestorContainer)) {
+        range.selectNodeContents(target)
+        range.collapse(false)
+      }
       range.deleteContents()
       const textNode = document.createTextNode(text)
       range.insertNode(textNode)
       range.setStartAfter(textNode)
-      range.setEndAfter(textNode)
+      range.collapse(true)
       selection.removeAllRanges()
       selection.addRange(range)
       target.dispatchEvent(new Event('input', { bubbles: true }))
       return true
-    }
-    // execCommand fallback
-    try {
-      document.execCommand('insertText', false, text)
-      return true
-    } catch {
-      // ignore
     }
   }
 
@@ -61,6 +78,22 @@ export function insertTextToActiveElement(text: string, targetEl?: HTMLElement |
 export function useClipboard() {
   const store = useClipboardStore()
   const dialogs = useWindowDialog()
+  const requests = useWindowDialogStore()
+  const desktop = useDesktopStore()
+
+  function canPaste(target: HTMLElement, implicit: boolean): boolean {
+    if (!isAvailable(target)) return false
+    const desktopDialog = target.closest('[data-txun-desktop-dialog]')
+    if (requests.active) return desktopDialog?.getAttribute('data-txun-desktop-dialog') === String(requests.active.id)
+    if (desktopDialog) return false
+    const owner = target.closest<HTMLElement>('[data-txun-window-id]')?.dataset.txunWindowId
+    const front = desktop.topWindow?.id
+    if (!owner) return !implicit || !front || !requests.activeFor(front)
+    if (!desktop.visibleWindows.some(window => window.id === owner) || (implicit && owner !== front)) return false
+    const active = requests.activeFor(owner)
+    const surface = target.closest('[data-dialog-id]')
+    return active ? surface?.getAttribute('data-dialog-id') === String(active.id) : !surface
+  }
 
   /** 確認を開始した時点の未ピン留め項目をまとめて削除する。 */
   async function confirmClearHistory(options: WindowConfirmOptions): Promise<boolean> {
@@ -74,88 +107,47 @@ export function useClipboard() {
    * エントリを現在のアクティブ要素（または直前の入力要素、指定要素）に貼り付ける
    */
   function pasteEntry(entry: ClipboardEntry, targetEl?: HTMLElement | null): boolean {
-    if (!entry) return false
+    if (!entry || typeof document === 'undefined') return false
 
-    // 対象要素の解決
-    let target = targetEl
+    const active = document.activeElement
+    const previous = store.lastEditableTarget
+    const current = active instanceof HTMLElement && isEditable(active)
+      && !active.closest('.clipboard-history-panel, .editable-context-menu-container')
+      ? active
+      : undefined
+    const target = targetEl
+      ?? [current, previous?.element].find(el => el && canPaste(el, true))
+    if (targetEl && !canPaste(targetEl, false)) return false
 
-    if (!target) {
-      const lastTarget = store.lastEditableTarget
-      if (lastTarget?.element && typeof document !== 'undefined' && lastTarget.element.isConnected) {
-        lastTarget.element.focus()
-        if (
-          (lastTarget.element instanceof HTMLInputElement || lastTarget.element instanceof HTMLTextAreaElement)
-          && lastTarget.selectionStart !== undefined
-          && lastTarget.selectionEnd !== undefined
-        ) {
-          try {
-            lastTarget.element.setSelectionRange(lastTarget.selectionStart, lastTarget.selectionEnd)
-          } catch {
-            // ignore range error
-          }
-        }
-        target = lastTarget.element
-      } else if (typeof document !== 'undefined' && document.activeElement) {
-        const active = document.activeElement as HTMLElement
-        if (
-          active instanceof HTMLInputElement
-          || active instanceof HTMLTextAreaElement
-          || active.isContentEditable
-          || active.hasAttribute('data-txun-editable')
-        ) {
-          target = active
-        }
+    const front = desktop.topWindow?.id
+    const modalOpen = !!requests.active || (front !== undefined && !!requests.activeFor(front))
+    if (!target && modalOpen) return false
+
+    const type = entry.type === 'html' ? 'text' : entry.type
+    let success = true
+    if (type === 'text') {
+      if (target && target !== current && target === previous?.element
+        && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+        && target.selectionStart !== null && previous.selectionStart !== undefined && previous.selectionEnd !== undefined) {
+        target.setSelectionRange(previous.selectionStart, previous.selectionEnd)
       }
-    }
-
-    if (entry.type === 'text' || entry.type === 'html') {
-      let success = false
-      if (target) {
-        success = insertTextToActiveElement(entry.content, target)
-      }
-
-      // ネイティブクリップボードにも反映
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(entry.content).catch(() => {})
-      }
-
-      // アクティブウィンドウやアプリ向けにカスタムイベントを発火
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('txun:clipboard-paste-text', {
-          detail: { entry, target }
-        }))
-      }
-
-      return target ? success : true
-    }
-
-    if (entry.type === 'image') {
-      // ネイティブクリップボードに画像をセット
+      if (target) success = insertTextToActiveElement(entry.content, target)
+      navigator.clipboard?.writeText?.(entry.content).catch(() => {})
+    } else if (type === 'image') {
       store.copyImage(entry.content, {
         mimeType: entry.metadata?.mimeType,
         width: entry.metadata?.width,
         height: entry.metadata?.height,
         fileName: entry.metadata?.fileName
       })
-      // カスタムイベントを発火（画像ビューアやホワイトボード等が捕捉可能）
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('txun:clipboard-paste-image', {
-          detail: { entry, target }
-        }))
-      }
-      return true
     }
 
-    if (entry.type === 'files') {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('txun:clipboard-paste-files', {
-          detail: { entry, target }
-        }))
-      }
-      return true
-    }
-
-    return false
+    // モーダルへの貼り付けをデスクトップ全体へ伝播させない。
+    // input/change の同期処理で表示中のダイアログが変わった場合も再確認する。
+    if (target && !canPaste(target, false)) return success
+    const recipient = target?.closest('[data-dialog-id], [data-txun-desktop-dialog]') ?? window
+    recipient.dispatchEvent(new CustomEvent(`txun:clipboard-paste-${type}`, { detail: { entry, target } }))
+    return success
   }
 
   return {

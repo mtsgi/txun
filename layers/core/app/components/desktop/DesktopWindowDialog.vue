@@ -25,6 +25,7 @@ const requests = computed(() => dialogs.active ? [dialogs.active] : [])
     <template #body>
       <DesktopWindowDialogForm
         :request="active"
+        :data-txun-desktop-dialog="active.id"
         autofocus
       />
     </template>

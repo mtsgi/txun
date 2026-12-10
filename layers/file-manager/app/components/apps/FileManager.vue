@@ -20,6 +20,7 @@ const { t, te } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const desktopStore = useDesktopStore()
+const dialogs = useWindowDialogStore()
 const clipboardStore = useClipboardStore()
 const { dispatchIntent, resolveCandidates } = useIntent(props.windowId)
 const intentStore = useIntentStore()
@@ -331,10 +332,11 @@ async function handlePaste(clip = clipboard.value): Promise<void> {
 }
 
 function handleExternalPasteFiles(event: Event): void {
-  if (!desktopStore.visibleWindows.some(window => window.id === props.windowId)) return
+  if (dialogs.active || dialogs.activeFor(props.windowId)
+    || !desktopStore.visibleWindows.some(window => window.id === props.windowId)) return
   const detail = (event as CustomEvent<{ entry?: ClipboardEntry, target?: HTMLElement }>).detail
-  if (detail.target && !containerRef.value?.contains(detail.target)) return
-  if (!detail.target && desktopStore.focusedWindowId !== props.windowId) return
+  if (detail.target && (!containerRef.value?.contains(detail.target) || detail.target.closest('[inert], [hidden]'))) return
+  if (!detail.target && desktopStore.topWindow?.id !== props.windowId) return
   const entry = detail.entry
   const mountId = entry?.metadata?.mountId
   if (entry?.type !== 'files' || !mountId || !entry.metadata?.paths?.length) return

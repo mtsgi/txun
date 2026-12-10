@@ -25,7 +25,7 @@ function focusDialog(id: number): void {
   const previous = priorFocus.get(id)
   const initial = element.querySelector<HTMLElement>('input[data-dialog-initial], [data-dialog-initial] input, button[data-dialog-initial]')
   const target = previous?.isConnected && element.contains(previous) ? previous : initial ?? focusables(element)[0] ?? element
-  target.focus({ preventScroll: true })
+  target.focus()
 }
 
 watch([() => active.value?.id, front], async ([id, isFront], [previous]) => {
@@ -135,13 +135,14 @@ function onKeydown(event: KeyboardEvent, id: number): void {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
-  container-type: inline-size;
+  container: window-dialog / size;
 }
 .window-dialog-host.has-dialog { pointer-events: auto; }
 .window-dialog-layer {
   position: absolute;
   inset: 0;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 12px;
   background: rgb(0 0 0 / 32%);
@@ -164,8 +165,14 @@ function onKeydown(event: KeyboardEvent, id: number): void {
   padding: 0;
   overflow: hidden;
 }
-@container (max-width: 520px) {
+@container window-dialog (max-width: 520px) {
   .window-dialog-layer:has(.file-surface) { padding: 0; }
   .file-surface { border: 0; border-radius: 0; }
+}
+@container window-dialog (max-height: 300px) {
+  .window-dialog-layer { padding: 0.25rem; }
+  .window-dialog-layer:has(.file-surface) { padding: 0; }
+  .window-dialog-surface { overscroll-behavior: contain; padding: 0.5rem; }
+  .file-surface { padding: 0; border-radius: 0; overflow: auto; }
 }
 </style>
