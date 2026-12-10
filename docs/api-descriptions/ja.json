@@ -288,7 +288,7 @@
     }
   },
   "dialogs.useWindowDialogStore": {
-    "summary": "デスクトップ全体の共通ダイアログ要求キューとウィンドウ終了時自動キャンセルを管理する Pinia ストア。"
+    "summary": "所有ウィンドウごとに通常要求の FIFO キューと入れ子のスタックを管理する。"
   },
   "dialogs.WindowDialogApi": {
     "summary": "useWindowDialog() が返す prompt / confirm / alert のメソッドインターフェース。"
@@ -303,21 +303,47 @@
     "summary": "テキスト入力ダイアログ用の初期値・プレースホルダー・空入力許可・同期バリデーション関数オプション。"
   },
   "dialogs.useFileDialog": {
-    "summary": "ファイルを開く・フォルダを選ぶ・名前を付けて保存する共通ファイルダイアログを操作するコンポーザブル。",
+    "summary": "親ウィンドウ内の OS 共通ファイルダイアログを開く。",
+    "params": {
+      "windowId": "呼び出し元のウィンドウ ID。"
+    },
     "members": {
-      "open": "単一の参照、選択された参照の配列、または中止を示す null を返します。"
+      "openFile": "ファイルを 1 件選択する。",
+      "openFiles": "選択順に複数のファイル参照を返す。",
+      "openDirectory": "選択したフォルダ、または現在地を返す。",
+      "saveFile": "保存先、選択形式、上書きの許可を返す。"
     }
   },
   "dialogs.useFileDialogStore": {
-    "summary": "共通ファイルダイアログの開閉状態・カレントディレクトリ・拡張子フィルター・Promise 解決を管理する Pinia ストア。"
+    "summary": "ファイル要求の登録と、アプリごとの前回フォルダの永続化を管理する。"
   },
-  "dialogs.FileDialogOptions": {
-    "summary": "useFileDialog().open() に渡すモード（open-file / open-directory / save-file）、フィルター、複数選択、初期パス設定。"
-  },
-  "dialogs.FileDialogResult": {
-    "summary": "共通ファイルダイアログで確定されたドライブ ID とパス（上書き確定時は overwrite: true 付き）。",
+  "dialogs.FileDialogApi": {
+    "summary": "操作別に型付けしたファイルダイアログのメソッド。",
     "members": {
-      "overwrite": "保存先選択時に上書きが明示的に承認された場合だけ true が設定されます。"
+      "openFile": "ファイルを 1 件選択する。",
+      "openFiles": "選択順に複数のファイル参照を返す。",
+      "openDirectory": "選択したフォルダ、または現在地を返す。",
+      "saveFile": "保存先、選択形式、上書きの許可を返す。"
+    }
+  },
+  "dialogs.OpenFileDialogOptions": {
+    "summary": "ファイル選択のタイトル、初期フォルダ、形式グループ。"
+  },
+  "dialogs.OpenDirectoryDialogOptions": {
+    "summary": "初期フォルダは明示的な FileRef で指定する。"
+  },
+  "dialogs.SaveFileDialogOptions": {
+    "summary": "保存先を選ぶ際の推奨ファイル名、初期フォルダ、形式。"
+  },
+  "dialogs.FileDialogFormat": {
+    "summary": "拡張子・MIME の条件と保存用の既定拡張子を持つ名前付き形式、またはすべてのファイル。"
+  },
+  "dialogs.FileSaveResult": {
+    "summary": "確定した保存先、選択形式、上書きの許可。",
+    "members": {
+      "file": "呼び出し元が書き込む FileRef。",
+      "format": "選択した形式。形式指定を省略した場合は null。",
+      "overwrite": "既存ファイルの上書きを許可した場合に true。"
     }
   },
   "notifications-clipboard.useDesktopNotification": {
@@ -334,7 +360,7 @@
     "summary": "クリップボード履歴の参照・コピー・削除確認・アクティブ入力要素への貼り付けを提供するコンポーザブル。",
     "members": {
       "copyText": "テキストを履歴に保存し、設定とブラウザ権限に応じてネイティブクリップボードに同期します。",
-      "pasteEntry": "履歴項目を現在または指定の編集可能な要素へ貼り付けます。"
+      "pasteEntry": "履歴項目を操作可能な入力欄やアプリに貼り付けます。非表示のウィンドウとモーダルの背後は対象外です。"
     }
   },
   "notifications-clipboard.useClipboardStore": {
@@ -420,7 +446,19 @@
     "summary": "useWindowDialogStore のキューを購読して prompt / confirm / alert モーダルを描画する共通ダイアログホスト。"
   },
   "components.DesktopFileDialog": {
-    "summary": "useFileDialogStore と連動し、内蔵 OPFS・外部マウントをまたいでファイル選択/保存を行える共通ファイルダイアログ。"
+    "summary": "親ウィンドウ内の選択・保存先指定ダイアログ。"
+  },
+  "components.DesktopWindowDialogHost": {
+    "summary": "各ウィンドウのダイアログを重ね、最前面の入力とフォーカスを管理する。"
+  },
+  "components.FileBrowserToolbar": {
+    "summary": "履歴・パンくず、検索、並び替え、表示切り替え。"
+  },
+  "components.FileBrowserSidebar": {
+    "summary": "ドライブとお気に入り、遅延読み込みするフォルダツリー。"
+  },
+  "components.FileBrowserEntries": {
+    "summary": "アイコン付きのグリッド・リストと項目の選択・起動イベント。"
   },
   "components.DesktopIntentChooser": {
     "summary": "複数候補や未対応形式の Intent 配送時に「推奨アプリ」「その他のアプリ」と「今回のみ / 常に使用」を提示する選択モーダル。"

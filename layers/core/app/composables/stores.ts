@@ -12,7 +12,6 @@ export type { CameraDevice, CameraCapabilities, CameraSettings, CameraConstraint
 export { useFileSystemStore } from '../stores/filesystem'
 export { useWindowDialogStore } from '../stores/window-dialog'
 export { useFileDialogStore } from '../stores/file-dialog'
-export type { FileDialogOptions, FileDialogResult } from '../stores/file-dialog'
 
 export { useClipboardStore } from '../stores/clipboard'
 export type {

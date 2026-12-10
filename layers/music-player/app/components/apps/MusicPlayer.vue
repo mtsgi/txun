@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ windowId: string }>()
+const fileDialog = useFileDialog(props.windowId)
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
@@ -89,31 +90,18 @@ async function addTrackFromPath(path: string, mountId: string, autoPlay = false,
 }
 
 async function triggerAddTracks(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
+  const picked = await fileDialog.openFiles({
     title: t('apps.musicPlayer.playlist'),
-    mode: 'open-file',
-    filters: ['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.flac', '.opus', '.webm'],
-    multiple: true
+    formats: [{ id: 'audio', label: t('apps.musicPlayer.name'), extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'webm'] }]
   })
-  if (res) {
-    if (Array.isArray(res)) {
-      for (const item of res) {
-        await addTrackFromPath(item.path, item.mountId)
-      }
-    } else {
-      await addTrackFromPath(res.path, res.mountId)
-    }
-  }
+  for (const item of picked ?? []) await addTrackFromPath(item.path, item.mountId)
 }
 
 async function triggerAddDirectory(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
-    title: t('apps.musicPlayer.addAll'),
-    mode: 'open-directory'
+  const res = await fileDialog.openDirectory({
+    title: t('apps.musicPlayer.addAll')
   })
-  if (res && !Array.isArray(res)) {
+  if (res) {
     isLoadingEntries.value = true
     try {
       const list = await fileSystem.listDirectory(res)

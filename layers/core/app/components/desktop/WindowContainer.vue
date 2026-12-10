@@ -13,8 +13,20 @@ const props = defineProps<{
 }>()
 
 const store = useDesktopStore()
-const retained = computed(() => store.windows.filter(win => store.apps.some(app => app.id === win.appId && app.intents?.length)))
-const visibleLegacy = computed(() => store.visibleWindows.filter(win => !retained.value.includes(win)))
+const dialogs = useWindowDialogStore()
+// 非表示のウィンドウでもダイアログホストと使用中のアプリを保持する。
+const retained = computed(() => new Set(store.apps.filter(app => app.intents?.length).map(app => app.id)))
+
+const transitionName = ref('window')
+watch(() => store.activeVirtualDesktopId, async () => {
+  transitionName.value = store.slideDirection === 'none' ? 'vdesktop-fade' : 'vdesktop-slide-' + store.slideDirection
+  await nextTick()
+  transitionName.value = 'window'
+})
+
+function isVisible(window: WindowState): boolean {
+  return window.virtualDesktopId === store.activeVirtualDesktopId && !window.isMinimized
+}
 
 /** Map AppMeta.component name → resolved Vue component (or fallback div) */
 function getAppComponent(win: WindowState) {
@@ -22,27 +34,21 @@ function getAppComponent(win: WindowState) {
   if (!appMeta) return 'div'
   return resolveComponent(appMeta.component)
 }
-
-/** 仮想デスクトップ切り替え方向に応じたトランジション名 */
-const desktopSlideTransition = computed(() => {
-  if (store.slideDirection === 'right') return 'vdesktop-slide-right'
-  if (store.slideDirection === 'left') return 'vdesktop-slide-left'
-  return 'vdesktop-fade'
-})
 </script>
 
 <template>
   <div class="window-container">
     <TransitionGroup
-      name="window"
+      :name="transitionName"
       tag="div"
       class="vdesktop-window-layer window-layer"
     >
       <DesktopAppWindow
-        v-for="win in retained"
-        v-show="win.virtualDesktopId === store.activeVirtualDesktopId && !win.isMinimized"
+        v-for="win in store.windows"
+        v-show="isVisible(win)"
         :key="win.id"
         class="window-pointer"
+        :inert="!isVisible(win)"
         :window="win"
         :screen-width="screenWidth"
         :screen-height="screenHeight"
@@ -52,39 +58,11 @@ const desktopSlideTransition = computed(() => {
       >
         <component
           :is="getAppComponent(win)"
+          v-if="isVisible(win) || retained.has(win.appId) || dialogs.activeFor(win.id)"
           :window-id="win.id"
         />
       </DesktopAppWindow>
     </TransitionGroup>
-    <Transition :name="desktopSlideTransition">
-      <div
-        :key="store.activeVirtualDesktopId"
-        class="vdesktop-window-layer"
-      >
-        <TransitionGroup
-          name="window"
-          tag="div"
-          class="window-layer"
-        >
-          <DesktopAppWindow
-            v-for="win in visibleLegacy"
-            :key="win.id"
-            class="window-pointer"
-            :window="win"
-            :screen-width="screenWidth"
-            :screen-height="screenHeight"
-            :taskbar-height="taskbarHeight"
-            :taskbar-insets="taskbarInsets"
-            :is-mobile="props.isMobile"
-          >
-            <component
-              :is="getAppComponent(win)"
-              :window-id="win.id"
-            />
-          </DesktopAppWindow>
-        </TransitionGroup>
-      </div>
-    </Transition>
   </div>
 </template>
 
@@ -112,43 +90,5 @@ const desktopSlideTransition = computed(() => {
 
 :deep(.window-pointer) {
   pointer-events: auto;
-}
-
-/* 仮想デスクトップ切り替えアニメーション（右移動時） */
-.vdesktop-slide-right-enter-active,
-.vdesktop-slide-right-leave-active {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.vdesktop-slide-right-enter-from {
-  opacity: 0;
-  transform: translateX(80px);
-}
-.vdesktop-slide-right-leave-to {
-  opacity: 0;
-  transform: translateX(-80px);
-}
-
-/* 仮想デスクトップ切り替えアニメーション（左移動時） */
-.vdesktop-slide-left-enter-active,
-.vdesktop-slide-left-leave-active {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.vdesktop-slide-left-enter-from {
-  opacity: 0;
-  transform: translateX(-80px);
-}
-.vdesktop-slide-left-leave-to {
-  opacity: 0;
-  transform: translateX(80px);
-}
-
-/* フェードフォールバック */
-.vdesktop-fade-enter-active,
-.vdesktop-fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-.vdesktop-fade-enter-from,
-.vdesktop-fade-leave-to {
-  opacity: 0;
 }
 </style>

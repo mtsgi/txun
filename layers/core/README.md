@@ -38,6 +38,10 @@ const name = await dialogs.prompt({
 })
 ```
 
+Use `useFileDialog(props.windowId)` for `openFile()`, `openFiles()`, `openDirectory()`, and `saveFile()`.
+The picker returns drive-aware references. For saving, pass the returned `file` and `overwrite` fields to the file system when writing.
+
+
 Each request keeps its owner and is displayed in arrival order. Closing the owner cancels its displayed and queued requests. Cancellation resolves a prompt with `null`, a confirmation with `false`, and an alert with no value. Omit the window ID for a desktop-wide request, or pass `windowId` with a request to override the default owner. Prompts require a non-blank value by default, and confirmations accept `destructive: true` for the danger style.
 
 ## Intents
@@ -65,6 +69,7 @@ per input item. App-specific work, including file changes, stays with the receiv
 - `@txun/core/composables/useIntent`
 - `@txun/core/composables/useAppIntent`
 - `@txun/core/composables/useWindowDialog`
+- `@txun/core/composables/useFileDialog`
 - `@txun/core/stores/desktop`
 - `@txun/core/stores/filesystem`
 

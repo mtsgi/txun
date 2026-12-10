@@ -14,41 +14,52 @@ keywords:
 ---
 
 <a id="open-and-read"></a>
-## ファイル選択・読み込み・バックアップ保存
+## ファイルを選んで読み込む・保存する
 
-`useFileDialog()`、`useFileSystem()`、`useWindowDialog(windowId)`、`useDesktopNotification()` を組み合わせることで、OPFS 内蔵ドライブと外部マウントを区別せず安全にファイル操作を実装できます。
+アプリのウィンドウ ID を `useFileDialog(windowId)` に渡します。複数選択の配列はドライブをまたいでも選択順です。保存先を確定した後に、アプリが `writeTextFile` または `writeFile` を呼び出します。
 
 ```ts title="file-operations.ts" sample="file-operations"
+import { useFileDialog } from '@txun/core/composables/useFileDialog'
+import type { FileDialogFormat } from '@txun/core/composables/useFileDialog'
 import type { FileRef } from '@txun/core/stores/filesystem'
 
-/** ファイル選択ダイアログで Markdown を開き、内容を読み込む例。 */
+const markdown: FileDialogFormat = {
+  id: 'markdown',
+  label: 'Markdown',
+  extensions: ['md'],
+  mimeTypes: ['text/markdown'],
+  defaultExtension: 'md'
+}
+
+/** Markdown を 1 ファイル選んで読み込む。 */
 export async function openAndReadNote(windowId: string): Promise<{ ref: FileRef, text: string } | null> {
-  const fileSystem = useFileSystem()
-  const fileDialog = useFileDialog()
-  const dialog = useWindowDialog(windowId)
-  const { notify } = useDesktopNotification()
+  const fs = useFileSystem()
+  const dialog = useFileDialog(windowId)
+  const ref = await dialog.openFile({ formats: [markdown] })
+  return ref ? { ref, text: await fs.readTextFile(ref) } : null
+}
 
-  const picked = await fileDialog.open({
-    mode: 'open-file',
-    filters: ['md', 'txt'],
-    initialPath: '/Documents'
+/** 複数ドライブから選んだファイルを選択順に読み込む。 */
+export async function openAndReadNotes(windowId: string): Promise<string[] | null> {
+  const fs = useFileSystem()
+  const dialog = useFileDialog(windowId)
+  const picked = await dialog.openFiles({
+    formats: [markdown, { id: 'text', label: 'Text files', mimeTypes: ['text/*'] }]
   })
+  return picked && await Promise.all(picked.map(ref => fs.readTextFile(ref)))
+}
 
-  if (!picked || Array.isArray(picked)) return null
-
-  const ref: FileRef = { mountId: picked.mountId, path: picked.path }
-  const text = await fileSystem.readTextFile(ref)
-  notify(`Loaded ${ref.path}`, { type: 'success', icon: 'i-lucide-file-text' })
-
-  const shouldSaveCopy = await dialog.confirm({
-    title: 'Backup',
-    description: `Create a backup copy of ${ref.path}?`
+/** 保存先を選び、呼び出し元が内容を書き込む。 */
+export async function saveNote(windowId: string, text: string): Promise<FileRef | null> {
+  const fs = useFileSystem()
+  const dialog = useFileDialog(windowId)
+  const picked = await dialog.saveFile({
+    suggestedName: 'Note',
+    formats: [markdown, { id: 'all', label: 'All files', allFiles: true }]
   })
-  if (shouldSaveCopy) {
-    await fileSystem.writeTextFile({ mountId: ref.mountId, path: `${ref.path}.bak` }, text)
-  }
-
-  return { ref, text }
+  if (!picked) return null
+  await fs.writeTextFile(picked.file, text, { overwrite: picked.overwrite })
+  return picked.file
 }
 ```
 

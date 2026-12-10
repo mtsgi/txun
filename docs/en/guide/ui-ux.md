@@ -45,3 +45,6 @@ See the [Multilingual & Responsive UI Cookbook](../cookbook/i18n-responsive.md#r
 ## Shared Dialogs & Destructive Actions
 
 Use [`useWindowDialog`](../api/dialogs.md#window-dialog) instead of `window.alert` / `window.confirm` or custom modals. Pass `destructive: true` on irreversible delete or reset confirmations.
+
+
+File selection uses `useFileDialog(windowId)`. Pass the app’s window ID so the dialog follows the window’s visibility and size. The file dialog returns drive-aware references and the caller handles reading and writing. See the [file dialog API](../api/dialogs.md#file-dialog).

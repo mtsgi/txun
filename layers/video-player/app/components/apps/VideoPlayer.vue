@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ windowId: string }>()
+const fileDialog = useFileDialog(props.windowId)
 
 const { t } = useI18n()
 const { notify } = useDesktopNotification()
@@ -101,31 +102,18 @@ async function addVideoFromPath(path: string, mountId: string, autoPlay = false,
 }
 
 async function triggerAddVideos(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
+  const picked = await fileDialog.openFiles({
     title: t('apps.videoPlayer.playlist'),
-    mode: 'open-file',
-    filters: ['.mp4', '.webm', '.mov', '.m4v', '.ogg', '.ogv', '.mkv', '.avi'],
-    multiple: true
+    formats: [{ id: 'video', label: t('apps.videoPlayer.name'), extensions: ['mp4', 'webm', 'mov', 'm4v', 'ogg', 'ogv', 'mkv', 'avi'] }]
   })
-  if (res) {
-    if (Array.isArray(res)) {
-      for (const item of res) {
-        await addVideoFromPath(item.path, item.mountId)
-      }
-    } else {
-      await addVideoFromPath(res.path, res.mountId)
-    }
-  }
+  for (const item of picked ?? []) await addVideoFromPath(item.path, item.mountId)
 }
 
 async function triggerAddDirectory(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
-    title: t('apps.videoPlayer.addAll'),
-    mode: 'open-directory'
+  const res = await fileDialog.openDirectory({
+    title: t('apps.videoPlayer.addAll')
   })
-  if (res && !Array.isArray(res)) {
+  if (res) {
     isLoadingEntries.value = true
     try {
       const list = await fileSystem.listDirectory(res)

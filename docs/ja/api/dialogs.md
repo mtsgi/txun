@@ -22,7 +22,24 @@ keywords:
 > [!WARNING]
 > 削除・リセットなどの破壊的操作では必ず `destructive: true` を指定し、確認前に操作対象を確定したうえで、確定後も対象が存在する場合のみ実行してください。
 
-<a id="file-dialog"></a>
-## 共通ファイルダイアログ（`useFileDialog`）
+アプリが所有する通常要求は、ファイルダイアログも含めてウィンドウごとに到着順で表示されます。上書き確認やフォルダ名入力はファイルダイアログに重なり、最前面だけがキーボード入力を受け取ります。`windowId` を省略した `useWindowDialog()` の要求はデスクトップ全体に表示されます。
 
-`useFileDialog().open({ mode, filters, multiple, initialPath, mountId })` により、OPFS 内蔵ドライブと外部マウントをまたぐファイル選択・フォルダ選択・保存先指定モーダルを呼び出せます。
+<a id="file-dialog"></a>
+## 共通ファイルダイアログ
+
+`useFileDialog(windowId)` は親ウィンドウの大きさに応じたファイルダイアログを表示します。ファイルやフォルダは `{ mountId, path }` で識別され、どの操作もキャンセル時は `null` を返します。
+
+高さの小さいウィンドウでは、ダイアログ内をスクロールしてファイル一覧・入力欄・操作ボタンにアクセスできます。ウィンドウ操作はタイトルバーから行えます。
+
+| 操作 | 確定時の結果 |
+| --- | --- |
+| `openFile(options?)` | ファイル 1 件の `FileRef` |
+| `openFiles(options?)` | 選択順の `FileRef[]`。フォルダやドライブを移動しても選択を保持 |
+| `openDirectory(options?)` | 選択したフォルダの `FileRef`。未選択なら現在地 |
+| `saveFile(options?)` | 保存先 `file`、選択形式 `format`、上書き許可 `overwrite` を持つ `FileSaveResult` |
+
+初期フォルダは `initialDirectory`、アプリごとに記録した前回の確定先、標準ドライブのルートの順で決まります。ファイル選択と保存は `formats` で名前付きの形式を切り替えられます。拡張子、MIME、`image/*` や `*/*` を指定できます。`allFiles: true` の形式では拡張子補完を行いません。
+
+保存では `suggestedName` を初期入力に使います。拡張子の指定がなければ選択形式の `defaultExtension` を補完します。明示した拡張子が形式と異なる場合は警告されます。既存ファイルを選ぶと、補完後の宛先に対して上書き確認が表示されます。確定後、呼び出し元が `file` と `overwrite` をファイルシステムに渡して書き込み、衝突や権限エラーを処理します。
+
+選択・複数選択・保存のコードは [ファイル操作のレシピ](../cookbook/file-operations.md#open-and-read) を参照してください。

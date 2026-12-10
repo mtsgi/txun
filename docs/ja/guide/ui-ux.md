@@ -44,4 +44,6 @@ TxunOS のウィンドウ枠（`AppWindow.vue`）は `.window-content` に `cont
 <a id="shared-dialogs-ux"></a>
 ## 共通ダイアログと破壊的操作
 
+ファイルの選択には `useFileDialog(windowId)` を使います。アプリのウィンドウ ID を渡すと、ダイアログが親の表示状態と寸法に追従します。選択結果はドライブ付きの参照で返り、読み書きは呼び出し元が担当します。[ファイルダイアログ API](../api/dialogs.md#file-dialog) を参照してください。
+
 確認・入力・警告には `window.alert` や独自モーダルではなく [`useWindowDialog`](../api/dialogs.md#window-dialog) を使用します。削除・リセットなどの破壊的操作には必ず `destructive: true` を指定してください。

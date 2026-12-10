@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dirnameFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
 import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 
@@ -8,6 +9,9 @@ const { t } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const dialogs = useWindowDialog(props.windowId)
+const fileDialog = useFileDialog(props.windowId)
+const textExtensions = ['md', 'txt', 'json', 'js', 'ts', 'html', 'css', 'scss']
+const textFormat = () => ({ id: 'text', label: t('apps.textEditor.name'), extensions: textExtensions, defaultExtension: 'md' })
 const store = useDesktopStore()
 const startsWithIntent = useIntentStore().hasPending(props.windowId)
 const win = computed(() => store.getWindowById(props.windowId))
@@ -111,22 +115,11 @@ async function openPath(path: string, selectedMountId?: string, signal?: AbortSi
 }
 
 async function triggerOpenFile(): Promise<void> {
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
-    title: t('apps.fileManager.open'),
-    mode: 'open-file',
-    filters: ['.md', '.txt', '.json', '.js', '.ts', '.html', '.css', '.scss'],
-    multiple: true
+  const picked = await fileDialog.openFiles({
+    title: t('core.desktop.fileDialog.openFiles'),
+    formats: [textFormat()]
   })
-  if (res) {
-    if (Array.isArray(res)) {
-      for (const item of res) {
-        await openPath(item.path, item.mountId)
-      }
-    } else {
-      await openPath(res.path, res.mountId)
-    }
-  }
+  for (const item of picked ?? []) await openPath(item.path, item.mountId)
 }
 
 async function saveFile(): Promise<void> {
@@ -137,17 +130,15 @@ async function saveFile(): Promise<void> {
   let overwrite = !!tab.path
 
   if (!targetPath) {
-    const fileDialog = useFileDialog()
-    const res = await fileDialog.open({
+    const res = await fileDialog.saveFile({
       title: t('apps.textEditor.save'),
-      mode: 'save-file',
-      filters: ['.md', '.txt', '.json', '.js', '.ts', '.html', '.css', '.scss'],
-      initialPath: '/'
+      suggestedName: tab.filename,
+      formats: [textFormat()]
     })
-    if (!res || Array.isArray(res)) return
-    targetPath = res.path
-    mountId = res.mountId
-    overwrite = res.overwrite === true
+    if (!res) return
+    targetPath = res.file.path
+    mountId = res.file.mountId
+    overwrite = res.overwrite
   }
 
   if (!mountId) return
@@ -172,23 +163,24 @@ async function saveFile(): Promise<void> {
 async function saveFileAs(): Promise<void> {
   if (!activeTab.value || isSaving.value) return
   const tab = activeTab.value
-  const fileDialog = useFileDialog()
-  const res = await fileDialog.open({
+  const res = await fileDialog.saveFile({
     title: t('apps.textEditor.save'),
-    mode: 'save-file',
-    filters: ['.md', '.txt', '.json', '.js', '.ts', '.html', '.css', '.scss'],
-    initialPath: '/'
+    suggestedName: tab.filename,
+    initialDirectory: tab.path && tab.mountId
+      ? { mountId: tab.mountId, path: dirnameFsPath(tab.path) }
+      : undefined,
+    formats: [textFormat()]
   })
-  if (!res || Array.isArray(res)) return
+  if (!res) return
 
   isSaving.value = true
   localError.value = null
   try {
     const content = tab.content
-    await fileSystem.writeTextFile(res, content, { overwrite: res.overwrite === true })
-    tab.path = res.path
-    tab.mountId = res.mountId
-    tab.filename = formatEntryName(res.path)
+    await fileSystem.writeTextFile(res.file, content, { overwrite: res.overwrite })
+    tab.path = res.file.path
+    tab.mountId = res.file.mountId
+    tab.filename = formatEntryName(res.file.path)
     tab.isDirty = tab.content !== content
     notify(t('apps.textEditor.saved', { name: tab.filename }), { type: 'success' })
   } catch (error) {

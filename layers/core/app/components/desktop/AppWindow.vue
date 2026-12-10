@@ -16,6 +16,8 @@ const props = defineProps<{
 }>()
 
 const store = useDesktopStore()
+const dialogs = useWindowDialogStore()
+const hasDialog = computed(() => !!dialogs.activeFor(props.window.id))
 /** taskbarInsets 優先、未指定時は taskbarHeight から bottom-only insets を構築 */
 const insets = computed<TaskbarInsets>(() =>
   props.taskbarInsets ?? { top: 0, bottom: props.taskbarHeight ?? 48, left: 0, right: 0 }
@@ -273,10 +275,11 @@ function onResizeStart(e: MouseEvent, dir: ResizeDir) {
 <template>
   <div
     class="app-window"
+    :data-txun-window-id="window.id"
     :class="{ 'is-animated': !isDragging && !isResizing }"
     :style="windowStyle"
     v-bind="$attrs"
-    @mousedown.capture="onFocus"
+    @pointerdown.capture="onFocus"
   >
     <Teleport to="body">
       <!-- Snap zone preview overlay -->
@@ -335,7 +338,13 @@ function onResizeStart(e: MouseEvent, dir: ResizeDir) {
 
     <!-- Window content -->
     <div class="window-content">
-      <slot />
+      <div
+        class="window-app"
+        :inert="hasDialog"
+      >
+        <slot />
+      </div>
+      <DesktopWindowDialogHost :window-id="window.id" />
     </div>
 
     <!-- Resize handles (hidden when maximized or on mobile) -->
@@ -442,9 +451,15 @@ function onResizeStart(e: MouseEvent, dir: ResizeDir) {
 .window-content {
   min-height: 0;
   flex: 1 1 0%;
-  overflow: auto;
+  position: relative;
+  overflow: hidden;
   container-type: inline-size;
   background: var(--ui-bg);
+}
+
+.window-app {
+  height: 100%;
+  overflow: auto;
 }
 
 .resize-handle {
@@ -468,6 +483,44 @@ function onResizeStart(e: MouseEvent, dir: ResizeDir) {
 .window-leave-to {
   opacity: 0;
   transform: scale(0.95);
+}
+
+/* 仮想デスクトップ切り替えアニメーション（右移動時） */
+.vdesktop-slide-right-enter-active,
+.vdesktop-slide-right-leave-active {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.vdesktop-slide-right-enter-from {
+  opacity: 0;
+  transform: translateX(80px);
+}
+.vdesktop-slide-right-leave-to {
+  opacity: 0;
+  transform: translateX(-80px);
+}
+
+/* 仮想デスクトップ切り替えアニメーション（左移動時） */
+.vdesktop-slide-left-enter-active,
+.vdesktop-slide-left-leave-active {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.vdesktop-slide-left-enter-from {
+  opacity: 0;
+  transform: translateX(-80px);
+}
+.vdesktop-slide-left-leave-to {
+  opacity: 0;
+  transform: translateX(80px);
+}
+
+/* フェードフォールバック */
+.vdesktop-fade-enter-active,
+.vdesktop-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.vdesktop-fade-enter-from,
+.vdesktop-fade-leave-to {
+  opacity: 0;
 }
 
 .snap-preview-enter-active,

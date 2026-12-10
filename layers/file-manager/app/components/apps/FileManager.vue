@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import type { FileRef, FileSystemChange, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
+import type { FileRef, FileSystemEntry } from '#layers/txunos-core/app/stores/filesystem'
 import type { IntentAction, IntentData } from '#layers/txunos-core/app/utils/intent'
 import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
 import { useDesktopStore } from '#layers/txunos-core/app/stores/desktop'
 import { useClipboardStore, type ClipboardEntry } from '#layers/txunos-core/app/stores/clipboard'
 
+import { fileRefKey as keyFor, type FileBrowserLocation } from '#layers/txunos-core/app/composables/useFileBrowser'
+import { formatFileSize, getFileIcon, getFileTypeName } from '#layers/txunos-core/app/utils/file-browser'
 import { sameFileRef } from '#layers/txunos-core/app/composables/useFileFavorites'
 import { basenameFsPath, dirnameFsPath, isValidFsEntryName, joinFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
 import { DesktopFileSystemError, mapFileSystemError } from '#layers/txunos-core/app/utils/filesystem-types'
@@ -18,6 +20,7 @@ const { t, te } = useI18n()
 const { notify } = useDesktopNotification()
 const fileSystem = useFileSystem()
 const desktopStore = useDesktopStore()
+const dialogs = useWindowDialogStore()
 const clipboardStore = useClipboardStore()
 const { dispatchIntent, resolveCandidates } = useIntent(props.windowId)
 const intentStore = useIntentStore()
@@ -28,14 +31,9 @@ const favoriteStore = useFileFavorites()
 const { favorites, legacy } = favoriteStore
 
 // Interfaces
-interface FileManagerTab {
+interface FileManagerTab extends FileBrowserLocation {
   id: string
-  current: FileRef
-  backStack: FileRef[]
-  forwardStack: FileRef[]
   selectedKeys: string[]
-  searchQuery: string
-  recursiveSearch: boolean
 }
 
 interface ClipboardState {
@@ -56,7 +54,6 @@ const tabs = ref<FileManagerTab[]>([])
 const activeTabId = ref<string>('')
 const currentLayout = ref<'grid' | 'list'>('grid')
 const showSidebar = ref(true)
-const isLoading = ref(false)
 const localError = ref<string | null>(null)
 const fileInput = ref<HTMLInputElement>()
 const folderInput = ref<HTMLInputElement>()
@@ -69,11 +66,6 @@ const conflictName = ref('')
 type ConflictChoice = 'overwrite' | 'skip' | 'rename' | 'cancel'
 let resolveConflict: ((choice: ConflictChoice, name?: string) => void) | undefined
 
-const driveKinds = ['internal', 'external'] as const
-const expanded = reactive(new Set<string>())
-const treeChildren = reactive(new Map<string, FileSystemEntry[]>())
-const treeErrors = reactive(new Map<string, string>())
-const treeVersions = new Map<string, number>()
 const splitPanels = computed(() => showSidebar.value
   ? [
       { id: 'sidebar', slot: 'sidebar' as const, defaultSize: isCompact.value ? 40 : 28, minSize: 16, maxSize: 55 },
@@ -82,8 +74,6 @@ const splitPanels = computed(() => showSidebar.value
   : [{ id: 'listing', slot: 'listing' as const, minSize: 40 }])
 
 // Search states
-const searchResults = ref<FileSystemEntry[]>([])
-const isSearching = ref(false)
 
 // Modals
 const propertiesOpen = ref(false)
@@ -94,38 +84,29 @@ const activeTab = computed(() => {
   return tabs.value.find(t => t.id === activeTabId.value) || tabs.value[0]
 })
 
-const current = computed(() => activeTab.value?.current)
-const activeMount = computed(() => fileSystem.mounts.value.find(mount => mount.id === current.value?.mountId))
+const browser = useFileBrowser(() => activeTab.value, () => {
+  if (activeTab.value) activeTab.value.selectedKeys = []
+  localError.value = null
+})
+const {
+  current, activeMount, displayedEntries, isLoading, isSearching, sort, expanded, treeErrors, error: browseError,
+  navigate: navigateTo, back: goBack, forward: goForward, up: goUp, refresh: loadEntries, toggleTree, treeRows
+} = browser
+const selectedKeys = computed(() => new Set(activeTab.value?.selectedKeys))
+const searchQuery = computed({
+  get: () => activeTab.value?.searchQuery ?? '',
+  set: (value) => { if (activeTab.value) activeTab.value.searchQuery = value }
+})
+const recursiveSearch = computed({
+  get: () => activeTab.value?.recursiveSearch ?? false,
+  set: (value) => { if (activeTab.value) activeTab.value.recursiveSearch = value }
+})
 
+// Methods
 function mountLabel(id: string): string {
   return fileSystem.mounts.value.find(mount => mount.id === id)?.name ?? id
 }
 
-const breadcrumbLinks = computed(() => {
-  if (!current.value) return []
-  const parts = current.value.path.split('/').filter(Boolean)
-  return [
-    { label: mountLabel(current.value.mountId), onClick: () => goTo('/') },
-    ...parts.map((part, i) => ({
-      label: part,
-      onClick: () => goTo('/' + parts.slice(0, i + 1).join('/'))
-    }))
-  ]
-})
-
-// Current folder entries
-const entries = ref<FileSystemEntry[]>([])
-
-const displayedEntries = computed(() => {
-  const tab = activeTab.value
-  if (!tab) return []
-  if (!tab.searchQuery) return entries.value
-  return tab.recursiveSearch
-    ? searchResults.value
-    : entries.value.filter(entry => entry.name.toLowerCase().includes(tab.searchQuery.toLowerCase()))
-})
-
-// Methods
 function generateId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
 }
@@ -197,146 +178,6 @@ function duplicateTab(tab: FileManagerTab) {
   activeTabId.value = newTab.id
 }
 
-let listingVersion = 0
-async function loadEntries(clear = true): Promise<void> {
-  const version = ++listingVersion
-  const target = current.value
-  if (clear) {
-    entries.value = []
-    localError.value = null
-  }
-  if (!target || !activeMount.value?.available) {
-    entries.value = []
-    isLoading.value = false
-    return
-  }
-
-  isLoading.value = clear
-  try {
-    const result = await fileSystem.listDirectory(target)
-    if (version === listingVersion) entries.value = result
-  } catch (error) {
-    if (version === listingVersion) {
-      localError.value = toErrorMessage(error)
-      entries.value = []
-    }
-  } finally {
-    if (version === listingVersion) isLoading.value = false
-  }
-}
-
-let searchVersion = 0
-async function performSearch(): Promise<void> {
-  const version = ++searchVersion
-  const tab = activeTab.value
-  searchResults.value = []
-  if (!tab?.recursiveSearch || !tab.searchQuery || !activeMount.value?.available) {
-    isSearching.value = false
-    return
-  }
-  const query = tab.searchQuery.toLowerCase()
-  const results: FileSystemEntry[] = []
-
-  async function visit(target: FileRef, depth: number): Promise<void> {
-    if (depth > 5 || version !== searchVersion) return
-    const contents = await fileSystem.listDirectory(target).catch(() => [])
-    for (const entry of contents) {
-      if (entry.name.toLowerCase().includes(query)) results.push(entry)
-      if (entry.kind === 'directory') await visit(entry, depth + 1)
-    }
-  }
-
-  isSearching.value = true
-  try {
-    await visit(tab.current, 1)
-    if (version === searchVersion) searchResults.value = results
-  } finally {
-    if (version === searchVersion) isSearching.value = false
-  }
-}
-
-function showLocation(tab: FileManagerTab, target: FileRef): void {
-  tab.current = { mountId: target.mountId, path: target.path }
-  tab.searchQuery = ''
-  tab.selectedKeys = []
-}
-
-function navigateTo(target: FileRef): void {
-  const tab = activeTab.value
-  if (!tab || sameFileRef(tab.current, target)) return
-  tab.backStack.push(tab.current)
-  tab.forwardStack = []
-  showLocation(tab, target)
-}
-
-function goTo(path: string): void {
-  if (current.value) navigateTo({ ...current.value, path })
-}
-
-function goBack(): void {
-  const tab = activeTab.value
-  const previous = tab?.backStack.pop()
-  if (!tab || !previous) return
-  tab.forwardStack.push(tab.current)
-  showLocation(tab, previous)
-}
-
-function goForward(): void {
-  const tab = activeTab.value
-  const next = tab?.forwardStack.pop()
-  if (!tab || !next) return
-  tab.backStack.push(tab.current)
-  showLocation(tab, next)
-}
-
-function goUp(): void {
-  if (current.value) goTo(dirnameFsPath(current.value.path))
-}
-
-function keyFor(target: FileRef): string {
-  return JSON.stringify([target.mountId, target.path])
-}
-
-async function loadTree(target: FileRef): Promise<void> {
-  const key = keyFor(target)
-  const version = (treeVersions.get(key) ?? 0) + 1
-  treeVersions.set(key, version)
-  treeErrors.delete(key)
-  try {
-    const contents = await fileSystem.listDirectory(target)
-    if (version === treeVersions.get(key)) treeChildren.set(key, contents.filter(entry => entry.kind === 'directory'))
-  } catch (error) {
-    if (version === treeVersions.get(key)) {
-      treeChildren.delete(key)
-      treeErrors.set(key, toErrorMessage(error))
-    }
-  }
-}
-
-function toggleTree(target: FileRef): void {
-  const key = keyFor(target)
-  if (expanded.has(key)) {
-    expanded.delete(key)
-  } else {
-    expanded.add(key)
-    void loadTree(target)
-  }
-}
-
-function treeRows(mountId: string): { entry: FileSystemEntry, depth: number }[] {
-  const rows: { entry: FileSystemEntry, depth: number }[] = []
-  function walk(target: FileRef, depth: number): void {
-    const key = keyFor(target)
-    if (!expanded.has(key)) return
-    for (const entry of treeChildren.get(key) ?? []) {
-      rows.push({ entry, depth })
-      walk(entry, depth + 1)
-    }
-  }
-  walk({ mountId, path: '/' }, 1)
-  return rows
-}
-
 async function selectTreeLocation(target: FileRef): Promise<void> {
   const mount = fileSystem.mounts.value.find(drive => drive.id === target.mountId)
   navigateTo(target)
@@ -350,7 +191,7 @@ async function selectTreeLocation(target: FileRef): Promise<void> {
   }
 }
 
-function selectEntry(entry: FileSystemEntry, event: MouseEvent): void {
+function selectEntry(entry: FileSystemEntry, event: MouseEvent | KeyboardEvent): void {
   const tab = activeTab.value
   if (!tab) return
   const key = keyFor(entry)
@@ -491,10 +332,11 @@ async function handlePaste(clip = clipboard.value): Promise<void> {
 }
 
 function handleExternalPasteFiles(event: Event): void {
-  if (!desktopStore.visibleWindows.some(window => window.id === props.windowId)) return
+  if (dialogs.active || dialogs.activeFor(props.windowId)
+    || !desktopStore.visibleWindows.some(window => window.id === props.windowId)) return
   const detail = (event as CustomEvent<{ entry?: ClipboardEntry, target?: HTMLElement }>).detail
-  if (detail.target && !containerRef.value?.contains(detail.target)) return
-  if (!detail.target && desktopStore.focusedWindowId !== props.windowId) return
+  if (detail.target && (!containerRef.value?.contains(detail.target) || detail.target.closest('[inert], [hidden]'))) return
+  if (!detail.target && desktopStore.topWindow?.id !== props.windowId) return
   const entry = detail.entry
   const mountId = entry?.metadata?.mountId
   if (entry?.type !== 'files' || !mountId || !entry.metadata?.paths?.length) return
@@ -646,52 +488,6 @@ function showProperties(entry: FileSystemEntry) {
   propertiesOpen.value = true
 }
 
-// Helpers
-function getFileIcon(entry: FileSystemEntry): string {
-  if (entry.kind === 'directory') return 'i-lucide-folder'
-  const ext = '.' + entry.path.split('.').pop()?.toLowerCase()
-  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'].includes(ext)) {
-    return 'i-lucide-file-image'
-  }
-  if (['.mp4', '.webm', '.ogg', '.mov', '.avi'].includes(ext)) {
-    return 'i-lucide-file-video'
-  }
-  if (['.mp3', '.wav', '.m4a', '.flac'].includes(ext)) {
-    return 'i-lucide-file-audio'
-  }
-  if (['.txt', '.md', '.json', '.js', '.ts', '.html', '.css', '.scss'].includes(ext)) {
-    return 'i-lucide-file-code'
-  }
-  return 'i-lucide-file-text'
-}
-
-function getFileTypeName(path: string): string {
-  const ext = '.' + path.split('.').pop()?.toLowerCase()
-  switch (ext) {
-    case '.md': return 'Markdown'
-    case '.txt': return 'Text Document'
-    case '.json': return 'JSON Document'
-    case '.js': return 'JavaScript'
-    case '.ts': return 'TypeScript'
-    case '.html': return 'HTML Document'
-    case '.css': return 'CSS Style Sheet'
-    case '.png': return 'PNG Image'
-    case '.jpg':
-    case '.jpeg': return 'JPEG Image'
-    case '.gif': return 'GIF Image'
-    case '.webp': return 'WebP Image'
-    case '.mp4': return 'MP4 Video'
-    case '.mp3': return 'MP3 Audio'
-    default: return ext.toUpperCase().slice(1) + ' File'
-  }
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif', '.tif', '.tiff'])
 
 function isImageFile(path: string): boolean {
@@ -818,22 +614,6 @@ const contextMenuItems = computed(() => (entry: FileSystemEntry) => {
   return menu
 })
 
-const searchDropdownItems = computed(() => {
-  const tab = activeTab.value
-  if (!tab) return []
-  return [
-    [
-      {
-        label: t('apps.fileManager.recursiveSearch'),
-        icon: tab.recursiveSearch ? 'i-lucide-check-square' : 'i-lucide-square',
-        onSelect: () => {
-          tab.recursiveSearch = !tab.recursiveSearch
-        }
-      }
-    ]
-  ]
-})
-
 const backgroundContextMenuItems = computed(() => [
   [
     {
@@ -881,57 +661,7 @@ const tabContextMenuItems = computed(() => (tab: FileManagerTab) => [
   ]
 ])
 
-function affectsDirectory(change: FileRef, directory: FileRef): boolean {
-  return change.mountId === directory.mountId
-    && (dirnameFsPath(change.path) === directory.path || change.path === directory.path
-      || directory.path.startsWith(change.path + '/'))
-}
-
-let refreshTimer: ReturnType<typeof setTimeout> | undefined
-let needsViewRefresh = false
-const changedTrees = new Map<string, FileRef>()
-function refreshOnChange(change: FileSystemChange): void {
-  if ('mountId' in change) {
-    if (current.value?.mountId === change.mountId) needsViewRefresh = true
-    for (const key of expanded) {
-      const [mountId, path] = JSON.parse(key) as [string, string]
-      if (mountId === change.mountId) changedTrees.set(key, { mountId, path })
-    }
-  } else {
-    const refs = 'source' in change ? [change.source, change.target] : [change.target]
-    const target = current.value
-    if (target && refs.some(ref => affectsDirectory(ref, target)
-      || (activeTab.value?.recursiveSearch && ref.mountId === target.mountId
-        && ref.path.startsWith(target.path === '/' ? '/' : target.path + '/')))) {
-      needsViewRefresh = true
-    }
-    for (const key of expanded) {
-      const [mountId, path] = JSON.parse(key) as [string, string]
-      const target = { mountId, path }
-      if (refs.some(ref => affectsDirectory(ref, target))) changedTrees.set(key, target)
-    }
-  }
-  if (refreshTimer || (!needsViewRefresh && !changedTrees.size)) return
-  refreshTimer = setTimeout(() => {
-    refreshTimer = undefined
-    if (needsViewRefresh) {
-      needsViewRefresh = false
-      void loadEntries(false)
-      void performSearch()
-    }
-    for (const target of changedTrees.values()) void loadTree(target)
-    changedTrees.clear()
-  }, 40)
-}
-
-const unsubscribe = fileSystem.subscribe(refreshOnChange)
 let resizeObserver: ResizeObserver | undefined
-watch([activeTabId, current, () => activeMount.value?.available], () => {
-  void loadEntries()
-}, { flush: 'sync' })
-watch([activeTabId, current, () => activeTab.value?.searchQuery, () => activeTab.value?.recursiveSearch], () => {
-  void performSearch()
-})
 watch(isCompact, (compact) => {
   showSidebar.value = !compact
 })
@@ -961,9 +691,7 @@ useAppIntent(props.windowId, ({ items }, signal) => {
 })
 
 onScopeDispose(() => {
-  unsubscribe()
   resizeObserver?.disconnect()
-  clearTimeout(refreshTimer)
   transferController?.abort()
   finishConflict('cancel')
   window.removeEventListener('txun:clipboard-paste-files', handleExternalPasteFiles)
@@ -1017,73 +745,22 @@ onScopeDispose(() => {
       </div>
     </div>
 
-    <!-- Navigation / Toolbar -->
-    <div class="toolbar">
-      <div class="navigation-buttons">
-        <UButton
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-left"
-          :disabled="!activeTab || activeTab.backStack.length === 0"
-          @click="goBack"
-        />
-        <UButton
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-right"
-          :disabled="!activeTab || activeTab.forwardStack.length === 0"
-          @click="goForward"
-        />
-        <UButton
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-arrow-up"
-          :disabled="!activeTab || activeTab.current.path === '/'"
-          @click="goUp"
-        />
-        <UButton
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-refresh-cw"
-          :loading="isLoading"
-          @click="loadEntries()"
-        />
-      </div>
-
-      <!-- Path input/breadcrumbs container -->
-      <div class="breadcrumb-container">
-        <UBreadcrumb
-          :items="breadcrumbLinks"
-          class="breadcrumb"
-        />
-      </div>
-
-      <!-- Search & Layout Toggle -->
-      <div
-        v-if="activeTab"
-        class="toolbar-actions"
-      >
-        <div class="search-box">
-          <UInput
-            v-model="activeTab.searchQuery"
-            icon="i-lucide-search"
-            :placeholder="t('apps.fileManager.searchPlaceholder')"
-            class="search-input"
-          />
-          <UDropdownMenu :items="searchDropdownItems">
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-sliders-horizontal"
-            />
-          </UDropdownMenu>
-        </div>
-
+    <FileBrowserToolbar
+      v-model:layout="currentLayout"
+      v-model:sort="sort"
+      v-model:search="searchQuery"
+      v-model:recursive="recursiveSearch"
+      :current="current"
+      :can-back="!!activeTab?.backStack.length"
+      :can-forward="!!activeTab?.forwardStack.length"
+      :loading="isLoading"
+      @navigate="navigateTo"
+      @back="goBack"
+      @forward="goForward"
+      @up="goUp"
+      @refresh="loadEntries()"
+    >
+      <template #actions>
         <UDropdownMenu :items="transferMenu">
           <UButton
             size="sm"
@@ -1094,25 +771,8 @@ onScopeDispose(() => {
             :disabled="!activeMount?.available || transferring"
           />
         </UDropdownMenu>
-
-        <div class="layout-toggle">
-          <UButton
-            size="sm"
-            :variant="currentLayout === 'grid' ? 'solid' : 'ghost'"
-            color="neutral"
-            icon="i-lucide-grid"
-            @click="currentLayout = 'grid'"
-          />
-          <UButton
-            size="sm"
-            :variant="currentLayout === 'list' ? 'solid' : 'ghost'"
-            color="neutral"
-            icon="i-lucide-list"
-            @click="currentLayout = 'list'"
-          />
-        </div>
-      </div>
-    </div>
+      </template>
+    </FileBrowserToolbar>
 
     <!-- Main Workspace -->
     <input
@@ -1137,153 +797,52 @@ onScopeDispose(() => {
       :ui="{ panel: 'min-w-0 min-h-0' }"
     >
       <template #sidebar>
-        <aside class="sidebar">
-          <div class="sidebar-section">
-            <p class="section-title">
-              {{ t('apps.fileManager.favorites') }}
-            </p>
-            <div class="section-items">
-              <button
-                v-for="favorite in favorites"
-                :key="keyFor(favorite)"
-                class="sidebar-item"
-                :class="{ active: current && sameFileRef(current, favorite) }"
-                :title="`${mountLabel(favorite.mountId)}:${favorite.path}`"
-                @click="selectTreeLocation(favorite)"
-              >
-                <UIcon
-                  name="i-lucide-folder-heart"
-                  class="item-icon"
-                />
-                <span>{{ basenameFsPath(favorite.path) || mountLabel(favorite.mountId) }}</span>
-              </button>
-              <button
-                v-for="path in legacy"
-                :key="path"
-                class="sidebar-item"
-                :title="t('apps.fileManager.legacyFavorite')"
-                @click="assignFavorite(path)"
-              >
-                <UIcon
-                  name="i-lucide-link"
-                  class="item-icon"
-                />
-                <span>{{ path }}</span>
-              </button>
-            </div>
-          </div>
-
-          <div
-            v-for="kind in driveKinds"
-            :key="kind"
-            class="sidebar-section"
-          >
-            <div class="flex items-center justify-between">
-              <p class="section-title">
-                {{ t(`core.desktop.filesystem.${kind}`) }}
-              </p>
+        <FileBrowserSidebar
+          :current="current"
+          :expanded="expanded"
+          :tree-errors="treeErrors"
+          :tree-rows="treeRows"
+          :drive-menu="driveManager.items"
+          @navigate="selectTreeLocation"
+          @toggle="toggleTree"
+        >
+          <template #legacy-favorites>
+            <UButton
+              v-for="path in legacy"
+              :key="path"
+              block
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-link"
+              :label="path"
+              :title="t('apps.fileManager.legacyFavorite')"
+              @click="assignFavorite(path)"
+            />
+          </template>
+          <template #drive-heading="{ kind }">
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-plus"
+              :aria-label="t(kind === 'internal' ? 'core.desktop.filesystem.create' : 'core.desktop.filesystem.addExternal')"
+              :disabled="kind === 'internal' ? !fileSystem.isOpfsSupported.value : !fileSystem.isExternalSupported.value"
+              @click="kind === 'internal' ? driveManager.create() : driveManager.addExternal()"
+            />
+          </template>
+          <template #drive-actions="{ mount }">
+            <UDropdownMenu :items="driveManager.items(mount)">
               <UButton
                 size="xs"
                 variant="ghost"
                 color="neutral"
-                icon="i-lucide-plus"
-                :aria-label="t(kind === 'internal' ? 'core.desktop.filesystem.create' : 'core.desktop.filesystem.addExternal')"
-                :disabled="kind === 'internal' ? !fileSystem.isOpfsSupported.value : !fileSystem.isExternalSupported.value"
-                @click="kind === 'internal' ? driveManager.create() : driveManager.addExternal()"
+                icon="i-lucide-ellipsis"
+                :aria-label="t('core.desktop.filesystem.options')"
               />
-            </div>
-            <p
-              v-if="fileSystem.isRestored.value && (kind === 'external' ? !fileSystem.isExternalSupported.value : !fileSystem.isOpfsSupported.value)"
-              class="px-2 text-xs text-muted"
-            >
-              {{ t(kind === 'external' ? 'core.desktop.filesystem.externalUnsupported' : 'core.desktop.filesystem.opfsUnsupported') }}
-            </p>
-            <div
-              v-for="mount in fileSystem.mounts.value.filter(item => item.kind === kind)"
-              :key="mount.id"
-              class="section-items"
-            >
-              <UContextMenu :items="driveManager.items(mount)">
-                <div class="flex min-w-0 items-center gap-0.5">
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    :disabled="!mount.available"
-                    :icon="expanded.has(keyFor({ mountId: mount.id, path: '/' })) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                    :aria-label="t('apps.fileManager.toggleTree', { name: mount.name })"
-                    :aria-expanded="expanded.has(keyFor({ mountId: mount.id, path: '/' }))"
-                    @click="toggleTree({ mountId: mount.id, path: '/' })"
-                  />
-                  <button
-                    class="sidebar-item min-w-0 flex-1"
-                    :class="{ active: current?.mountId === mount.id && current.path === '/' }"
-                    :title="mount.name"
-                    @click="selectTreeLocation({ mountId: mount.id, path: '/' })"
-                  >
-                    <UIcon
-                      name="i-lucide-hard-drive"
-                      class="item-icon shrink-0"
-                    />
-                    <span>{{ mount.name }}</span>
-                  </button>
-                  <UDropdownMenu :items="driveManager.items(mount)">
-                    <UButton
-                      size="xs"
-                      variant="ghost"
-                      color="neutral"
-                      icon="i-lucide-ellipsis"
-                      :aria-label="t('core.desktop.filesystem.options')"
-                    />
-                  </UDropdownMenu>
-                </div>
-              </UContextMenu>
-              <p
-                v-if="expanded.has(keyFor({ mountId: mount.id, path: '/' })) && treeErrors.get(keyFor({ mountId: mount.id, path: '/' }))"
-                class="ps-4 text-xs text-error"
-              >
-                {{ treeErrors.get(keyFor({ mountId: mount.id, path: '/' })) }}
-              </p>
-              <template
-                v-for="{ entry, depth } in treeRows(mount.id)"
-                :key="keyFor(entry)"
-              >
-                <div
-                  class="flex min-w-0 items-center gap-0.5"
-                  :style="{ paddingInlineStart: `${Math.min(depth, 8) * 0.75}rem` }"
-                >
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    :icon="expanded.has(keyFor(entry)) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                    :aria-label="t('apps.fileManager.toggleTree', { name: entry.name })"
-                    :aria-expanded="expanded.has(keyFor(entry))"
-                    @click="toggleTree(entry)"
-                  />
-                  <button
-                    class="sidebar-item min-w-0"
-                    :class="{ active: current && sameFileRef(current, entry) }"
-                    :title="entry.name"
-                    @click="selectTreeLocation(entry)"
-                  >
-                    <UIcon
-                      name="i-lucide-folder"
-                      class="item-icon shrink-0"
-                    />
-                    <span>{{ entry.name }}</span>
-                  </button>
-                </div>
-                <p
-                  v-if="expanded.has(keyFor(entry)) && treeErrors.get(keyFor(entry))"
-                  class="ps-5 text-xs text-error"
-                >
-                  {{ treeErrors.get(keyFor(entry)) }}
-                </p>
-              </template>
-            </div>
-          </div>
-        </aside>
+            </UDropdownMenu>
+          </template>
+        </FileBrowserSidebar>
       </template>
 
       <template #listing>
@@ -1310,121 +869,25 @@ onScopeDispose(() => {
             />
 
             <UAlert
-              v-if="localError"
+              v-if="localError || browseError"
               icon="i-lucide-triangle-alert"
               color="error"
               variant="soft"
-              :description="localError"
+              :description="localError ?? toErrorMessage(browseError)"
               class="state-alert"
             />
 
-            <!-- Loading state -->
-            <div
-              v-if="isLoading || isSearching"
-              class="loading-overlay"
-            >
-              <UIcon
-                name="i-lucide-refresh-cw"
-                class="spin-icon"
-              />
-              <span>{{ t('apps.fileManager.loading') }}</span>
-            </div>
-
-            <!-- Empty Directory -->
-            <div
-              v-else-if="activeMount?.available && displayedEntries.length === 0"
-              class="empty-state"
-            >
-              <UIcon
-                name="i-lucide-folder-open"
-                class="empty-icon"
-              />
-              <p>{{ t('apps.fileManager.empty') }}</p>
-            </div>
-
-            <!-- Grid layout -->
-            <div
-              v-else-if="activeMount?.available && currentLayout === 'grid'"
-              class="grid-view"
-            >
-              <UContextMenu
-                v-for="entry in displayedEntries"
-                :key="keyFor(entry)"
-                :items="contextMenuItems(entry)"
-              >
-                <button
-                  class="grid-item"
-                  :class="{ selected: activeTab?.selectedKeys.includes(keyFor(entry)) }"
-                  @click="selectEntry(entry, $event)"
-                  @dblclick="handleDoubleClick(entry)"
-                >
-                  <div class="icon-container">
-                    <UIcon
-                      :name="getFileIcon(entry)"
-                      :class="['file-icon', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                    />
-                    <UIcon
-                      v-if="isFavorite(entry)"
-                      name="i-lucide-star"
-                      class="fav-badge"
-                    />
-                  </div>
-                  <span
-                    class="file-name"
-                    :title="entry.name"
-                  >{{ entry.name }}</span>
-                </button>
-              </UContextMenu>
-            </div>
-
-            <!-- List layout -->
-            <div
-              v-else-if="activeMount?.available && currentLayout === 'list'"
-              class="list-view"
-            >
-              <table class="file-table">
-                <thead>
-                  <tr>
-                    <th>{{ t('apps.fileManager.headerName') }}</th>
-                    <th>{{ t('apps.fileManager.headerSize') }}</th>
-                    <th>{{ t('apps.fileManager.headerType') }}</th>
-                    <th>{{ t('apps.fileManager.headerModified') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="entry in displayedEntries"
-                    :key="keyFor(entry)"
-                    :class="{ selected: activeTab?.selectedKeys.includes(keyFor(entry)) }"
-                    @click="selectEntry(entry, $event)"
-                    @dblclick="handleDoubleClick(entry)"
-                  >
-                    <td class="col-name">
-                      <UContextMenu :items="contextMenuItems(entry)">
-                        <div class="name-cell">
-                          <UIcon
-                            :name="getFileIcon(entry)"
-                            :class="['file-icon-mini', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                          />
-                          <span
-                            class="item-name"
-                            :title="entry.name"
-                          >{{ entry.name }}</span>
-                          <UIcon
-                            v-if="isFavorite(entry)"
-                            name="i-lucide-star"
-                            class="fav-mini-badge"
-                          />
-                        </div>
-                      </UContextMenu>
-                    </td>
-                    <td>{{ entry.kind === 'directory' ? '-' : formatFileSize(entry.size ?? 0) }}</td>
-                    <td>{{ entry.kind === 'directory' ? t('apps.fileManager.propKindDir') : getFileTypeName(entry.path) }}</td>
-                    <td>{{ entry.lastModified ? new Date(entry.lastModified).toLocaleString() : '-' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <FileBrowserEntries
+              :entries="displayedEntries"
+              :selected="selectedKeys"
+              :layout="currentLayout"
+              :available="!!activeMount?.available"
+              :loading="isLoading || isSearching"
+              :entry-menu="contextMenuItems"
+              :favorite="isFavorite"
+              @select="selectEntry"
+              @activate="handleDoubleClick"
+            />
           </div>
         </UContextMenu>
       </template>
@@ -1691,60 +1154,6 @@ onScopeDispose(() => {
 }
 
 // Toolbar
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
-  background: var(--ui-bg);
-  border-bottom: 1px solid var(--ui-border);
-  flex-shrink: 0;
-  flex-wrap: wrap;
-
-  .navigation-buttons {
-    display: flex;
-    align-items: center;
-    gap: 0.125rem;
-  }
-
-  .breadcrumb-container {
-    flex: 1;
-    min-width: 10rem;
-    background: var(--ui-bg-elevated);
-    border: 1px solid var(--ui-border);
-    border-radius: 0.375rem;
-    padding: 0.25rem 0.5rem;
-    display: flex;
-    align-items: center;
-    overflow-x: auto;
-    font-size: 0.75rem;
-  }
-
-  .toolbar-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-
-    .search-box {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-
-      .search-input {
-        width: 10rem;
-      }
-    }
-
-    .layout-toggle {
-      display: flex;
-      border: 1px solid var(--ui-border);
-      border-radius: 0.375rem;
-      overflow: hidden;
-    }
-  }
-}
-
-// Workspace Area
 .workspace-area {
   display: flex;
   flex: 1;
@@ -1753,96 +1162,6 @@ onScopeDispose(() => {
 }
 
 // Sidebar (macOS Finder / Windows 11 Explorer Sidebar)
-.sidebar {
-  width: 100%;
-  height: 100%;
-  background: var(--ui-bg-elevated);
-  padding: 0.75rem 0.5rem;
-  overflow-y: auto;
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-
-  .sidebar-section {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-
-    .section-title {
-      font-size: 0.65rem;
-      font-weight: 700;
-      color: var(--ui-text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin: 0 0.5rem 0.25rem;
-      display: flex;
-      align-items: center;
-      gap: 0.375rem;
-
-      .section-icon {
-        font-size: 0.75rem;
-      }
-    }
-
-    .section-items {
-      display: flex;
-      flex-direction: column;
-      gap: 0.125rem;
-    }
-
-    .sidebar-item {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.375rem 0.5rem;
-      border-radius: 0.375rem;
-      background: transparent;
-      border: none;
-      color: var(--ui-text);
-      cursor: pointer;
-      text-align: left;
-      font-size: 0.75rem;
-      transition: background-color 0.1s ease;
-      width: 100%;
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.05);
-      }
-
-      &.active {
-        background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
-        color: var(--ui-primary);
-        font-weight: 600;
-
-        .item-icon {
-          color: var(--ui-primary);
-        }
-      }
-
-      .item-icon {
-        color: var(--ui-text-muted);
-        font-size: 0.875rem;
-      }
-
-      span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-
-    .sidebar-empty {
-      font-size: 0.7rem;
-      color: var(--ui-text-muted);
-      padding: 0.5rem;
-      text-align: center;
-    }
-  }
-
-}
-
-// Content Wrapper & Main Content View
 .content-wrapper {
   flex: 1;
   display: flex;
@@ -1862,202 +1181,6 @@ onScopeDispose(() => {
 // State alerts
 .state-alert {
   margin-bottom: 0.75rem;
-}
-
-// Loading Spinner overlay
-.loading-overlay {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.2);
-  z-index: 10;
-  gap: 0.5rem;
-  color: var(--ui-text-muted);
-  font-size: 0.8125rem;
-
-  .spin-icon {
-    font-size: 1.5rem;
-    animation: spin 1s linear infinite;
-  }
-}
-
-@keyframes spin {
-  100% { transform: rotate(360deg); }
-}
-
-// Empty State
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 70%;
-  color: var(--ui-text-muted);
-  font-size: 0.875rem;
-  gap: 0.5rem;
-
-  .empty-icon {
-    font-size: 3rem;
-    opacity: 0.3;
-    color: var(--ui-primary);
-  }
-}
-
-// Grid View (Standard Icon Mode)
-.grid-view {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
-  gap: 0.75rem;
-
-  .grid-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.375rem;
-    padding: 0.5rem 0.25rem;
-    border-radius: 0.375rem;
-    border: 1px solid transparent;
-    background: transparent;
-    cursor: pointer;
-    text-align: center;
-    transition: all 0.1s ease;
-    width: 100%;
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.05);
-      border-color: var(--ui-border);
-    }
-
-    &.selected {
-      background: color-mix(in srgb, var(--ui-primary) 10%, transparent);
-      border-color: var(--ui-primary);
-      box-shadow: 0 0 0 1px var(--ui-primary);
-    }
-
-    .icon-container {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-
-      .file-icon {
-        font-size: 2.25rem;
-      }
-
-      .icon-dir {
-        color: var(--ui-primary);
-      }
-
-      .icon-file {
-        color: var(--ui-text-muted);
-      }
-
-      .fav-badge {
-        position: absolute;
-        bottom: -2px;
-        right: -2px;
-        font-size: 0.65rem;
-        color: var(--ui-warning);
-        background: var(--ui-bg);
-        border-radius: 50%;
-        padding: 1px;
-      }
-    }
-
-    .file-name {
-      font-size: 0.725rem;
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: inherit;
-    }
-  }
-}
-
-// List View (Explorer Detail View)
-.list-view {
-  border: 1px solid var(--ui-border);
-  border-radius: 0.375rem;
-  background: var(--ui-bg);
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-
-  .file-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.75rem;
-    text-align: left;
-
-    th, td {
-      padding: 0.5rem 0.75rem;
-      border-bottom: 1px solid var(--ui-border);
-    }
-
-    th {
-      background: var(--ui-bg-elevated);
-      font-weight: 600;
-      color: var(--ui-text-muted);
-      user-select: none;
-      position: sticky;
-      top: 0;
-      z-index: 10;
-    }
-
-    tr {
-      cursor: pointer;
-      transition: background-color 0.1s ease;
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.03);
-      }
-
-      &.selected {
-        background: color-mix(in srgb, var(--ui-primary) 10%, transparent);
-        td {
-          border-bottom-color: var(--ui-primary);
-        }
-      }
-    }
-
-    .col-name {
-      max-width: 18rem;
-    }
-
-    .name-cell {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-
-      .file-icon-mini {
-        font-size: 1.125rem;
-      }
-
-      .icon-dir {
-        color: var(--ui-primary);
-      }
-
-      .icon-file {
-        color: var(--ui-text-muted);
-      }
-
-      .item-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .fav-mini-badge {
-        font-size: 0.7rem;
-        color: var(--ui-warning);
-        margin-left: 0.25rem;
-      }
-    }
-  }
 }
 
 // Status Bar

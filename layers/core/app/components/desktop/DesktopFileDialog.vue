@@ -1,888 +1,565 @@
 <script setup lang="ts">
-import { useFileDialogStore } from '../../stores/file-dialog'
-import type { FileRef, FileSystemEntry } from '../../stores/filesystem'
-import { isValidFsEntryName } from '../../utils/filesystem-path'
+import { affectsFileRef, fileRefKey } from '../../composables/useFileBrowser'
+import type { FileBrowserLayout, FileBrowserLocation } from '../../composables/useFileBrowser'
+import { sameFileRef } from '../../composables/useFileFavorites'
+import { basenameFsPath, dirnameFsPath, isValidFsEntryName, joinFsPath } from '../../utils/filesystem-path'
+import { DesktopFileSystemError, mapFileSystemError } from '../../utils/filesystem-types'
+import type { FileRef, FileSystemEntry } from '../../utils/filesystem-types'
+import { matchesFileDialogFormat, resolveFileSaveName } from '../../utils/file-dialog'
+import type { FileDialogRequestOptions, FileDialogOutcome, FileDialogFormat } from '../../contracts/file-dialog'
 
+const props = defineProps<{ requestId: number, windowId: string, file: FileDialogRequestOptions }>()
+const dialogs = useWindowDialogStore()
 const store = useFileDialogStore()
-const fileSystem = useFileSystem()
-const dialogs = useWindowDialog()
+const desktop = useDesktopStore()
+const fs = useFileSystem()
+const message = useFileSystemMessages()
 const { t } = useI18n()
 
-const {
-  isOpen,
-  title,
-  mode,
-  filters,
-  multiple,
-  cwd,
-  selectedPaths,
-  fileNameInput,
-  confirm: finishFileDialog,
-  cancel
-} = useFileDialog()
-
-const currentLayout = ref<'grid' | 'list'>('grid')
-const entries = ref<FileSystemEntry[]>([])
-const isLoading = ref(false)
-const isCheckingSave = ref(false)
-const localError = ref<string | null>(null)
-const { favorites, load: loadFavorites } = useFileFavorites()
-const message = useFileSystemMessages()
-let loadVersion = 0
-const searchQuery = ref('')
-const backStack = ref<string[]>([])
-
-const open = computed({
-  get: () => isOpen.value,
-  set: (val: boolean) => {
-    if (!val) {
-      cancel()
-    }
-  }
+const view = ref<FileBrowserLocation>()
+const layout = ref<FileBrowserLayout>('grid')
+const sidebarOverride = ref<boolean>()
+const compact = ref(false)
+const workspace = ref<HTMLElement>()
+const sidebarOpen = computed(() => !compact.value || sidebarOverride.value === true)
+const selected = ref<FileRef[]>([])
+const selectedKeys = computed(() => new Set(selected.value.map(fileRefKey)))
+const problems = ref(new Map<string, string>())
+const error = ref('')
+const busy = ref(false)
+const name = ref(props.file.kind === 'save-file' ? props.file.options.suggestedName ?? '' : '')
+const formats = computed(() => 'formats' in props.file.options ? props.file.options.formats ?? [] : [])
+const selectedFormat = ref(formats.value[0]?.id ?? '')
+const format = computed(() => formats.value.find(item => item.id === selectedFormat.value) ?? null)
+const saveName = computed(() => resolveFileSaveName(name.value, format.value))
+const saveTarget = computed<FileRef | undefined>(() => {
+  if (!view.value || !saveName.value.valid) return
+  return { mountId: view.value.current.mountId, path: joinFsPath(view.value.current.path, saveName.value.name) }
 })
+const isMulti = props.file.kind === 'open-files'
+const isDirectory = props.file.kind === 'open-directory'
+const isSave = props.file.kind === 'save-file'
+const titles = { 'open-file': 'openFile', 'open-files': 'openFiles', 'open-directory': 'openDirectory', 'save-file': 'saveFile' } as const
+const title = computed(() => props.file.options.title || t(`core.desktop.fileDialog.${titles[props.file.kind]}`))
+const appId = desktop.getWindowById(props.windowId)?.appId
+const mountName = (ref: FileRef) => fs.mounts.value.find(mount => mount.id === ref.mountId)?.name ?? ref.mountId
+const displayPath = (ref: FileRef) => `${mountName(ref)}:${ref.path}`
+let selectionVersion = 0
+let editVersion = 0
+let collisionVersion = 0
 
-const activeMountId = computed(() => store.mountId)
-const mount = computed(() => fileSystem.mounts.value.find(item => item.id === store.mountId))
-
-const breadcrumbLinks = computed(() => {
-  if (cwd.value === '/') {
-    return [{ label: '/', onClick: () => goTo('/') }]
-  }
-  const parts = cwd.value.split('/').filter(Boolean)
-  return [
-    { label: '/', onClick: () => goTo('/') },
-    ...parts.map((part, i) => ({
-      label: part,
-      onClick: () => goTo('/' + parts.slice(0, i + 1).join('/'))
-    }))
-  ]
+const browser = useFileBrowser(() => view.value, () => {
+  if (!isMulti) selected.value = []
+  error.value = ''
 })
+const { current, activeMount, displayedEntries, isLoading, isSearching, sort, expanded, treeErrors } = browser
+const entries = computed(() => displayedEntries.value.filter(entry => matchesFileDialogFormat(entry, format.value)))
+const workError = computed(() => {
+  if (error.value) return error.value
+  if (browser.error.value) return message(browser.error.value)
+  if (!current.value || !fs.isRestored.value || activeMount.value?.available) return ''
+  if (activeMount.value?.permission === 'denied' || activeMount.value?.permission === 'prompt') {
+    return t('core.desktop.filesystem.errors.PERMISSION_DENIED')
+  }
+  return t('core.desktop.filesystem.unavailable')
+})
+const canSubmit = computed(() => !busy.value && !!current.value && !problems.value.size && (
+  isSave
+    ? !!saveTarget.value && !!activeMount.value?.available
+    : isDirectory
+      ? !!activeMount.value?.available
+      : !!selected.value.length
+))
 
-async function loadEntries() {
-  if (!isOpen.value) return
-  const version = ++loadVersion
-  const target = { mountId: store.mountId, path: cwd.value }
-  entries.value = []
-  isLoading.value = true
-  localError.value = null
+function isAlive(): boolean {
+  return dialogs.stackFor(props.windowId).some(item => item.id === props.requestId)
+}
+function isTop(): boolean {
+  return dialogs.activeFor(props.windowId)?.id === props.requestId
+}
+
+async function selectLocation(target: FileRef): Promise<void> {
+  if (busy.value) return
+  browser.navigate(target)
+  if (compact.value) sidebarOverride.value = false
+  const mount = fs.mounts.value.find(item => item.id === target.mountId)
+  if (mount?.kind !== 'external' || mount.available) return
+  const version = editVersion
   try {
-    await fileSystem.restoreMounts()
-    if (!mount.value?.available) return
-    const list = await fileSystem.listDirectory(target)
-    if (version === loadVersion) entries.value = list
-  } catch (error) {
-    if (version === loadVersion) localError.value = message(error)
-  } finally {
-    if (version === loadVersion) isLoading.value = false
+    await fs.refreshPermission(target.mountId)
+  } catch (failure) {
+    if (isAlive() && version === editVersion) error.value = message(failure)
   }
 }
 
-async function selectDrive(id: string, path = '/'): Promise<void> {
-  const target = fileSystem.mounts.value.find(item => item.id === id)
-  store.mountId = id
-  store.cwd = path
-  store.selectedPaths = []
-  backStack.value = []
-  if (target?.kind === 'external' && !target.available) {
-    try {
-      await fileSystem.refreshPermission(id)
-    } catch (error) {
-      localError.value = message(error)
-      return
-    }
-  }
-  await loadEntries()
+function selectable(entry: FileSystemEntry): boolean {
+  return !isDirectory || entry.kind === 'directory'
 }
 
-function openFavorite(target: FileRef): void {
-  void selectDrive(target.mountId, target.path)
-}
-
-const filteredEntries = computed(() => {
-  let list = entries.value
-
-  if (searchQuery.value) {
-    const q = searchQuery.value.toLowerCase()
-    list = list.filter(e => e.name.toLowerCase().includes(q))
-  }
-
-  if (filters.value && filters.value.length > 0) {
-    list = list.filter((e) => {
-      if (e.kind === 'directory') return true
-      const lowerPath = e.path.toLowerCase()
-      return filters.value.some(ext => lowerPath.endsWith(ext.toLowerCase()))
-    })
-  }
-
-  return list
-})
-
-function goTo(path: string) {
-  if (cwd.value === path) return
-  backStack.value.push(cwd.value)
-  store.cwd = path
-  store.selectedPaths = []
-}
-
-function goBack() {
-  if (backStack.value.length === 0) return
-  const prev = backStack.value.pop()!
-  store.cwd = prev
-  store.selectedPaths = []
-}
-
-function goUp() {
-  if (cwd.value === '/') return
-  const parts = cwd.value.split('/').filter(Boolean)
-  parts.pop()
-  goTo('/' + parts.join('/'))
-}
-
-function toggleSelect(entry: FileSystemEntry) {
-  if (entry.kind === 'directory') {
-    if (mode.value === 'open-directory') {
-      store.selectedPaths = [entry.path]
-    }
-  } else {
-    if (mode.value === 'save-file') {
-      fileNameInput.value = entry.name
-      store.selectedPaths = [entry.path]
-    } else {
-      if (multiple.value) {
-        if (store.selectedPaths.includes(entry.path)) {
-          store.selectedPaths = store.selectedPaths.filter(p => p !== entry.path)
-        } else {
-          store.selectedPaths.push(entry.path)
-        }
-      } else {
-        store.selectedPaths = [entry.path]
-      }
-    }
-  }
-}
-
-function handleDoubleClick(entry: FileSystemEntry) {
-  if (entry.kind === 'directory') {
-    goTo(entry.path)
-  } else {
-    if (mode.value !== 'save-file') {
-      store.selectedPaths = [entry.path]
-      handleConfirm()
-    }
-  }
-}
-
-async function handleConfirm(): Promise<void> {
-  if (!mount.value?.available || isLoading.value || isCheckingSave.value) return
-  const mountId = store.mountId
-  if (mode.value !== 'save-file') {
-    finishFileDialog(mountId)
+function select(entry: FileSystemEntry, event: MouseEvent | KeyboardEvent): void {
+  if (busy.value || !selectable(entry) || ('detail' in event && event.detail > 1)) return
+  const target = { mountId: entry.mountId, path: entry.path }
+  if (entry.kind === 'directory' && !isDirectory) {
+    void selectLocation(target)
     return
   }
+  if (isSave && entry.kind === 'file') name.value = entry.name
+  if (isMulti) {
+    selected.value = selectedKeys.value.has(fileRefKey(target))
+      ? selected.value.filter(item => !sameFileRef(item, target))
+      : [...selected.value, target]
+  } else {
+    selected.value = [target]
+  }
+}
 
-  const request = store.resolve
-  const folder = cwd.value
-  const name = fileNameInput.value.trim()
-  if (!request || !isValidFsEntryName(name)) return
-  const isCurrent = () => store.resolve === request && mode.value === 'save-file' && mount.value?.available
-    && store.mountId === mountId && cwd.value === folder && fileNameInput.value.trim() === name
+function activate(entry: FileSystemEntry): void {
+  if (busy.value || !selectable(entry)) return
+  if (entry.kind === 'directory') {
+    void selectLocation(entry)
+    return
+  }
+  const target = { mountId: entry.mountId, path: entry.path }
+  if (isSave) name.value = entry.name
+  if (isMulti) {
+    if (!selectedKeys.value.has(fileRefKey(target))) selected.value = [...selected.value, target]
+    return
+  }
+  selected.value = [target]
+  void confirm()
+}
 
-  isCheckingSave.value = true
+function remove(ref: FileRef): void {
+  selected.value = selected.value.filter(item => !sameFileRef(ref, item))
+}
+
+async function checkSelection(ref: FileRef, selectedFormat: FileDialogFormat | null): Promise<string | undefined> {
   try {
-    const path = fileSystem.resolvePath(folder, name)
-    const exists = await fileSystem.exists({ mountId, path })
-    if (!isCurrent()) return
-    if (exists && !await dialogs.confirm({
+    const entry = await fs.stat(ref)
+    if (isDirectory && entry.kind !== 'directory') throw new DesktopFileSystemError('NOT_DIRECTORY', ref.path)
+    if (!isDirectory && entry.kind !== 'file') throw new DesktopFileSystemError('NOT_FILE', ref.path)
+    if (!matchesFileDialogFormat(entry, selectedFormat)) return t('core.desktop.fileDialog.invalid')
+  } catch (failure) {
+    return message(failure)
+  }
+}
+
+async function validateSelected(): Promise<void> {
+  const version = ++selectionVersion
+  const snapshot = [...selected.value]
+  const results = await Promise.all(snapshot.map(async ref => [fileRefKey(ref), await checkSelection(ref, format.value)] as const))
+  if (version !== selectionVersion || !isAlive()) return
+  problems.value = new Map(results.filter((entry): entry is readonly [string, string] => !!entry[1]))
+}
+
+watch([selected, format], () => {
+  ++editVersion
+  const keys = selectedKeys.value
+  problems.value = new Map([...problems.value].filter(([key]) => keys.has(key)))
+  if (!isSave) void validateSelected()
+}, { flush: 'sync' })
+watch([current, name], () => {
+  ++editVersion
+  error.value = ''
+}, { flush: 'sync' })
+
+const unsubscribe = fs.subscribe((change) => {
+  if (saveTarget.value && affectsFileRef(change, saveTarget.value)) ++collisionVersion
+  if (!isSave && selected.value.some(ref => affectsFileRef(change, ref))) void validateSelected()
+  else if (isDirectory && !selected.value.length && current.value && affectsFileRef(change, current.value)) ++selectionVersion
+})
+
+async function createFolder(): Promise<void> {
+  if (!current.value || busy.value || !isTop()) return
+  const parent = { ...current.value }
+  const input = await dialogs.prompt({
+    windowId: props.windowId,
+    title: t('core.desktop.fileBrowser.newFolder'),
+    inputLabel: t('core.desktop.dialog.name'),
+    confirmLabel: t('core.desktop.dialog.create'),
+    validate: value => isValidFsEntryName(value.trim()) ? undefined : t('core.desktop.dialog.invalidName')
+  }, props.requestId)
+  if (input === null || !isTop() || !current.value || !sameFileRef(current.value, parent)) return
+  try {
+    await fs.mkdir({ mountId: parent.mountId, path: joinFsPath(parent.path, input.trim()) }, false, true)
+  } catch (failure) {
+    if (isTop() && current.value && sameFileRef(current.value, parent)) error.value = message(failure)
+  }
+}
+
+function finish(result: FileDialogOutcome, remember: FileRef): void {
+  if (!isTop()) return
+  if (appId) void store.remember(appId, remember)
+  dialogs.finishFile(props.requestId, result)
+}
+
+async function statDestination(parent: FileRef, target: FileRef): Promise<FileSystemEntry | undefined> {
+  if ((await fs.stat(parent)).kind !== 'directory') throw new DesktopFileSystemError('NOT_DIRECTORY', parent.path)
+  try {
+    const entry = await fs.stat(target)
+    if (entry.kind !== 'file') throw new DesktopFileSystemError('TYPE_CONFLICT', target.path)
+    return entry
+  } catch (failure) {
+    if (mapFileSystemError(failure).code !== 'NOT_FOUND') throw failure
+  }
+}
+
+async function confirmSave(parent: FileRef, stillCurrent: () => boolean): Promise<void> {
+  const target = saveTarget.value
+  const chosen = format.value
+  if (!target) return
+  const before = collisionVersion
+  const existing = await statDestination(parent, target)
+  if (!stillCurrent()) return
+  if (existing) {
+    const version = collisionVersion
+    const approved = await dialogs.confirm({
+      windowId: props.windowId,
       title: t('core.desktop.filesystem.replace'),
-      description: t('core.desktop.filesystem.replaceConfirm', { name }),
+      description: t('core.desktop.filesystem.replaceConfirm', { name: displayPath(target) }),
       confirmLabel: t('core.desktop.filesystem.replace'),
       destructive: true
-    })) return
-    if (isCurrent()) finishFileDialog(mountId, exists)
-  } catch (error) {
-    if (isCurrent()) localError.value = message(error)
-  } finally {
-    isCheckingSave.value = false
-  }
-}
-
-function handleCancel() {
-  cancel()
-}
-
-watch([cwd, activeMountId, () => mount.value?.available], () => {
-  void loadEntries()
-})
-watch(isOpen, (openVal) => {
-  if (openVal) {
-    loadFavorites()
-    void loadEntries()
-    searchQuery.value = ''
-    backStack.value = []
+    }, props.requestId)
+    if (!approved || !stillCurrent()) return
+    const latest = await statDestination(parent, target)
+    if (!stillCurrent()) return
+    if (latest && (version !== collisionVersion || latest.lastModified !== existing.lastModified || latest.size !== existing.size)) {
+      error.value = t('core.desktop.fileDialog.locationChanged')
+      return
+    }
+    finish({ file: target, format: chosen, overwrite: !!latest }, parent)
+  } else if (before === collisionVersion) {
+    finish({ file: target, format: chosen, overwrite: false }, parent)
   } else {
-    loadVersion += 1
+    error.value = t('core.desktop.fileDialog.locationChanged')
+  }
+}
+
+async function confirm(): Promise<void> {
+  const place = current.value
+  if (!place || !canSubmit.value || !isTop()) return
+  busy.value = true
+  error.value = ''
+  const version = editVersion
+  const stillCurrent = () => isTop() && version === editVersion
+  try {
+    if (isSave) {
+      await confirmSave(place, stillCurrent)
+      return
+    }
+    const validation = ++selectionVersion
+    const refs = selected.value.length ? [...selected.value] : [place]
+    const checks = await Promise.all(refs.map(async ref => [ref, await checkSelection(ref, format.value)] as const))
+    if (!stillCurrent() || validation !== selectionVersion) return
+    problems.value = new Map(checks.flatMap(([ref, issue]) => issue ? [[fileRefKey(ref), issue] as const] : []))
+    if (problems.value.size) {
+      if (isDirectory && !selected.value.length) {
+        error.value = problems.value.get(fileRefKey(place)) ?? ''
+        problems.value = new Map()
+      }
+      return
+    }
+    const first = refs[0]!
+    const folder = isDirectory
+      ? first
+      : activeMount.value?.available && !browser.error.value
+        ? place
+        : { mountId: first.mountId, path: dirnameFsPath(first.path) }
+    finish(isMulti ? refs : first, folder)
+  } catch (failure) {
+    if (stillCurrent()) error.value = message(failure)
+  } finally {
+    busy.value = false
+  }
+}
+
+let observer: ResizeObserver | undefined
+onMounted(async () => {
+  if (workspace.value) {
+    compact.value = workspace.value.clientWidth <= 520
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(([entry]) => {
+        if (entry) compact.value = entry.contentRect.width <= 520
+      })
+      observer.observe(workspace.value)
+    }
+  }
+  try {
+    const folder = await store.initialDirectory(appId ?? '', props.file.options.initialDirectory)
+    if (isAlive()) view.value = { current: folder, backStack: [], forwardStack: [], searchQuery: '', recursiveSearch: false }
+  } catch (failure) {
+    if (isAlive()) error.value = message(failure)
   }
 })
 
-function getFileIcon(entry: FileSystemEntry): string {
-  if (entry.kind === 'directory') return 'i-lucide-folder'
-  const ext = '.' + entry.path.split('.').pop()?.toLowerCase()
-  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.ico'].includes(ext)) {
-    return 'i-lucide-file-image'
-  }
-  if (['.mp4', '.webm', '.ogg', '.mov', '.avi'].includes(ext)) {
-    return 'i-lucide-file-video'
-  }
-  if (['.mp3', '.wav', '.m4a', '.flac'].includes(ext)) {
-    return 'i-lucide-file-audio'
-  }
-  if (['.txt', '.md', '.json', '.js', '.ts', '.html', '.css', '.scss'].includes(ext)) {
-    return 'i-lucide-file-code'
-  }
-  return 'i-lucide-file-text'
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
+onScopeDispose(() => {
+  observer?.disconnect()
+  unsubscribe()
+  ++selectionVersion
+})
 </script>
 
 <template>
-  <UModal
-    v-model:open="open"
-    :ui="{ content: 'max-w-4xl h-[550px] p-0 overflow-hidden' }"
+  <form
+    ref="workspace"
+    class="file-dialog"
+    @submit.prevent="confirm"
   >
-    <template #content>
-      <div class="file-dialog-modal">
-        <!-- Header -->
-        <div class="dialog-header">
-          <span class="dialog-title">{{ title || (mode === 'save-file' ? t('apps.fileManager.newFile') : t('apps.fileManager.open')) }}</span>
-          <div class="dialog-header-right">
-            <UInput
-              v-model="searchQuery"
-              icon="i-lucide-search"
-              size="sm"
-              class="search-input"
-              :placeholder="t('apps.fileManager.searchPlaceholder')"
-            />
-            <UButton
-              icon="i-lucide-x"
-              variant="ghost"
-              color="neutral"
-              size="sm"
-              @click="handleCancel"
-            />
-          </div>
-        </div>
-
-        <!-- Navigation Bar -->
-        <div class="dialog-nav">
-          <div class="nav-buttons">
-            <UButton
-              icon="i-lucide-arrow-left"
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              :disabled="backStack.length === 0"
-              @click="goBack"
-            />
-            <UButton
-              icon="i-lucide-arrow-up"
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              :disabled="cwd === '/'"
-              @click="goUp"
-            />
-          </div>
-          <div class="nav-divider" />
-          <div class="nav-breadcrumbs">
-            <UBreadcrumb :items="breadcrumbLinks" />
-          </div>
-          <div class="nav-divider" />
-          <div class="layout-toggle">
-            <UButton
-              icon="i-lucide-grid"
-              size="xs"
-              :variant="currentLayout === 'grid' ? 'solid' : 'ghost'"
-              color="neutral"
-              @click="currentLayout = 'grid'"
-            />
-            <UButton
-              icon="i-lucide-list"
-              size="xs"
-              :variant="currentLayout === 'list' ? 'solid' : 'ghost'"
-              color="neutral"
-              @click="currentLayout = 'list'"
-            />
-          </div>
-        </div>
-
-        <!-- Main Workspace -->
-        <div class="dialog-workspace">
-          <!-- Sidebar -->
-          <aside class="sidebar">
-            <div class="sidebar-section">
-              <p class="section-title">
-                <UIcon
-                  name="i-lucide-star"
-                  class="section-icon"
-                />
-                {{ t('apps.fileManager.favorites') }}
-              </p>
-              <div class="section-items">
-                <button
-                  v-for="fav in favorites"
-                  :key="`${fav.mountId}:${fav.path}`"
-                  class="sidebar-item"
-                  :class="{ active: activeMountId === fav.mountId && cwd === fav.path }"
-                  @click="openFavorite(fav)"
-                >
-                  <UIcon
-                    name="i-lucide-folder"
-                    class="item-icon"
-                  />
-                  <span>{{ fav.path.split('/').filter(Boolean).pop() || '/' }}</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="sidebar-section">
-              <p class="section-title">
-                <UIcon
-                  name="i-lucide-hard-drive"
-                  class="section-icon"
-                />
-                {{ t('apps.fileManager.mounts') }}
-              </p>
-              <div class="section-items">
-                <button
-                  v-for="m in fileSystem.mounts.value"
-                  :key="m.id"
-                  class="sidebar-item"
-                  :class="{ active: activeMountId === m.id }"
-                  @click="selectDrive(m.id)"
-                >
-                  <UIcon
-                    name="i-lucide-disk"
-                    class="item-icon"
-                  />
-                  <span>{{ m.name }}</span>
-                </button>
-              </div>
-            </div>
-          </aside>
-
-          <!-- Main View -->
-          <main class="main-view">
-            <!-- Alerts -->
-            <UAlert
-              v-if="fileSystem.isRestored.value && !mount?.available"
-              icon="i-lucide-folder-search"
-              color="neutral"
-              variant="soft"
-              :description="t('core.desktop.filesystem.unavailable')"
-              class="state-alert"
-            />
-            <UAlert
-              v-if="localError"
-              icon="i-lucide-triangle-alert"
-              color="error"
-              variant="soft"
-              :description="localError"
-              class="state-alert"
-            />
-
-            <!-- Loading overlay -->
-            <div
-              v-if="isLoading"
-              class="loading-overlay"
-            >
-              <UIcon
-                name="i-lucide-refresh-cw"
-                class="spin-icon"
-              />
-              <span>{{ t('apps.fileManager.loading') }}</span>
-            </div>
-
-            <!-- Empty Directory -->
-            <div
-              v-else-if="filteredEntries.length === 0"
-              class="empty-state"
-            >
-              <UIcon
-                name="i-lucide-folder-open"
-                class="empty-icon"
-              />
-              <p>{{ t('apps.fileManager.empty') }}</p>
-            </div>
-
-            <!-- Grid View -->
-            <div
-              v-else-if="currentLayout === 'grid'"
-              class="grid-view"
-            >
-              <button
-                v-for="entry in filteredEntries"
-                :key="entry.path"
-                class="grid-item"
-                :class="{ selected: selectedPaths.includes(entry.path) || (mode === 'open-directory' && entry.kind === 'directory' && selectedPaths.includes(entry.path)) }"
-                @click="toggleSelect(entry)"
-                @dblclick="handleDoubleClick(entry)"
-              >
-                <div class="icon-container">
-                  <UIcon
-                    :name="getFileIcon(entry)"
-                    :class="['file-icon', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                  />
-                  <UIcon
-                    v-if="selectedPaths.includes(entry.path) && multiple"
-                    name="i-lucide-check-circle-2"
-                    class="check-badge"
-                  />
-                </div>
-                <span
-                  class="file-name"
-                  :title="entry.name"
-                >{{ entry.name }}</span>
-              </button>
-            </div>
-
-            <!-- List View -->
-            <div
-              v-else-if="currentLayout === 'list'"
-              class="list-view"
-            >
-              <table class="file-table">
-                <thead>
-                  <tr>
-                    <th>{{ t('apps.fileManager.headerName') }}</th>
-                    <th>{{ t('apps.fileManager.headerSize') }}</th>
-                    <th>{{ t('apps.fileManager.headerType') }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="entry in filteredEntries"
-                    :key="entry.path"
-                    :class="{ selected: selectedPaths.includes(entry.path) }"
-                    @click="toggleSelect(entry)"
-                    @dblclick="handleDoubleClick(entry)"
-                  >
-                    <td class="col-name">
-                      <div class="name-cell">
-                        <UIcon
-                          :name="getFileIcon(entry)"
-                          :class="['file-icon-mini', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                        />
-                        <span
-                          class="item-name"
-                          :title="entry.name"
-                        >{{ entry.name }}</span>
-                      </div>
-                    </td>
-                    <td>{{ entry.kind === 'directory' ? '-' : formatFileSize(entry.size ?? 0) }}</td>
-                    <td>{{ entry.kind === 'directory' ? t('apps.fileManager.propKindDir') : t('apps.fileManager.propKindFile') }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </main>
-        </div>
-
-        <!-- Footer -->
-        <div class="dialog-footer">
-          <div class="dialog-footer-left">
-            <span
-              v-if="filters.length > 0"
-              class="filter-hint"
-            >
-              {{ filters.join(', ') }}
-            </span>
-          </div>
-
-          <div class="dialog-footer-right">
-            <template v-if="mode === 'save-file'">
-              <UInput
-                v-model="fileNameInput"
-                size="sm"
-                class="filename-input"
-                :placeholder="t('apps.fileManager.newFilePrompt')"
-                @keydown.enter="handleConfirm"
-              />
-            </template>
-
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              @click="handleCancel"
-            >
-              {{ t('apps.fileManager.cancel') }}
-            </UButton>
-
-            <UButton
-              size="sm"
-              variant="solid"
-              color="primary"
-              :disabled="!mount?.available || isLoading || isCheckingSave || (mode === 'save-file' && !isValidFsEntryName(fileNameInput)) || (mode === 'open-file' && selectedPaths.length === 0)"
-              @click="handleConfirm"
-            >
-              {{ mode === 'save-file' ? t('apps.fileManager.ok') : t('apps.fileManager.open') }}
-            </UButton>
-          </div>
-        </div>
+    <header class="file-dialog-heading">
+      <h2
+        :id="`window-dialog-title-${requestId}`"
+        class="min-w-0 truncate text-sm font-semibold"
+      >
+        {{ title }}
+      </h2>
+      <UButton
+        size="xs"
+        type="button"
+        variant="ghost"
+        color="neutral"
+        icon="i-lucide-x"
+        :aria-label="t('core.desktop.dialog.cancel')"
+        @click="dialogs.cancel(requestId)"
+      />
+    </header>
+    <FileBrowserToolbar
+      v-if="view"
+      v-model:layout="layout"
+      v-model:sort="sort"
+      v-model:search="view.searchQuery"
+      v-model:recursive="view.recursiveSearch"
+      :current="current"
+      :can-back="!busy && !!view.backStack.length"
+      :can-forward="!busy && !!view.forwardStack.length"
+      :loading="isLoading"
+      @navigate="selectLocation"
+      @back="browser.back"
+      @forward="browser.forward"
+      @up="browser.up"
+      @refresh="browser.refresh()"
+    >
+      <template #leading>
+        <UButton
+          v-if="compact"
+          size="xs"
+          type="button"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-panel-left"
+          :aria-expanded="sidebarOpen"
+          :aria-label="t(sidebarOpen ? 'core.desktop.fileDialog.hideSidebar' : 'core.desktop.fileDialog.showSidebar')"
+          @click="sidebarOverride = !sidebarOpen"
+        />
+      </template>
+      <template #actions>
+        <UButton
+          size="xs"
+          type="button"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-folder-plus"
+          :disabled="busy || !activeMount?.available"
+          :aria-label="t('core.desktop.fileBrowser.newFolder')"
+          @click="createFolder"
+        />
+      </template>
+    </FileBrowserToolbar>
+    <div class="file-dialog-workspace">
+      <FileBrowserSidebar
+        v-show="sidebarOpen"
+        class="file-dialog-sidebar"
+        :current="current"
+        :expanded="expanded"
+        :tree-errors="treeErrors"
+        :tree-rows="browser.treeRows"
+        @navigate="selectLocation"
+        @toggle="browser.toggleTree"
+      />
+      <div class="file-dialog-listing">
+        <UAlert
+          v-if="workError"
+          class="mb-2"
+          variant="soft"
+          color="error"
+          icon="i-lucide-circle-alert"
+          :description="workError"
+        />
+        <FileBrowserEntries
+          :entries="entries"
+          :selected="selectedKeys"
+          :layout="layout"
+          :available="!!activeMount?.available"
+          :loading="(!view && !workError) || isLoading || isSearching"
+          :selectable="selectable"
+          @select="select"
+          @activate="activate"
+        />
       </div>
-    </template>
-  </UModal>
+    </div>
+    <footer class="file-dialog-footer">
+      <details
+        v-if="isMulti && selected.length"
+        :open="!!problems.size || undefined"
+        class="file-dialog-selection"
+      >
+        <summary class="cursor-pointer">
+          {{ t('core.desktop.fileDialog.selected', { count: selected.length }) }}
+        </summary>
+        <ul :aria-label="t('core.desktop.fileDialog.selection')">
+          <li
+            v-for="ref in selected"
+            :key="fileRefKey(ref)"
+            class="flex items-start justify-between gap-2"
+          >
+            <div class="min-w-0 wrap-anywhere">
+              {{ displayPath(ref) }}
+              <p
+                v-if="problems.has(fileRefKey(ref))"
+                class="text-error"
+              >
+                {{ problems.get(fileRefKey(ref)) }}
+              </p>
+            </div>
+            <UButton
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              :aria-label="t('core.desktop.fileDialog.remove', { name: basenameFsPath(ref.path) })"
+              @click="remove(ref)"
+            />
+          </li>
+        </ul>
+      </details>
+      <div
+        v-if="!isMulti && selected[0] && problems.size"
+        class="flex items-center justify-between gap-2 text-error"
+      >
+        <span>{{ problems.get(fileRefKey(selected[0])) }}</span>
+        <UButton
+          type="button"
+          size="xs"
+          color="neutral"
+          variant="soft"
+          :label="t('core.desktop.fileDialog.clearSelection')"
+          @click="selected = []"
+        />
+      </div>
+      <div class="file-dialog-fields">
+        <UFormField
+          v-if="isSave"
+          :label="t('core.desktop.fileDialog.name')"
+          :error="name.trim() && !saveName.valid ? t('core.desktop.dialog.invalidName') : undefined"
+        >
+          <UInput
+            v-model="name"
+            class="w-full"
+            data-dialog-initial
+          />
+        </UFormField>
+        <UFormField
+          v-if="formats.length"
+          :label="t('core.desktop.fileDialog.format')"
+        >
+          <USelect
+            v-model="selectedFormat"
+            :items="formats.map(item => ({ label: item.label, value: item.id }))"
+            :portal="false"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+      <p
+        v-if="saveTarget"
+        class="wrap-anywhere text-muted"
+      >
+        {{ t('core.desktop.fileDialog.destination', { location: displayPath(saveTarget) }) }}
+      </p>
+      <p
+        v-if="isSave && saveName.mismatch"
+        class="text-warning"
+        role="status"
+      >
+        {{ t('core.desktop.fileDialog.formatMismatch') }}
+      </p>
+      <div class="flex flex-wrap justify-end gap-2">
+        <UButton
+          v-if="isDirectory && selected[0]"
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          :disabled="busy || !!problems.size"
+          :label="t('core.desktop.fileDialog.open')"
+          @click="selectLocation(selected[0])"
+        />
+        <UButton
+          type="button"
+          size="sm"
+          color="neutral"
+          variant="soft"
+          :label="t('core.desktop.dialog.cancel')"
+          @click="dialogs.cancel(requestId)"
+        />
+        <UButton
+          type="submit"
+          size="sm"
+          :disabled="!canSubmit"
+          :loading="busy"
+          :label="t(isSave ? 'core.desktop.fileDialog.save' : isDirectory ? 'core.desktop.fileDialog.choose' : 'core.desktop.fileDialog.open')"
+        />
+      </div>
+    </footer>
+  </form>
 </template>
 
-<style lang="scss" scoped>
-.file-dialog-modal {
+<style scoped>
+.file-dialog { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.file-dialog-heading {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--ui-bg);
-  color: var(--ui-text);
-  overflow: hidden;
-  font-family: var(--font-sans, Inter, sans-serif);
-}
-
-.dialog-header {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-  flex-shrink: 0;
-
-  .dialog-title {
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  .dialog-header-right {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-
-    .search-input {
-      width: 12rem;
-    }
-  }
-}
-
-.dialog-nav {
-  display: flex;
   align-items: center;
-  padding: 0.375rem 0.75rem;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
   gap: 0.5rem;
-  flex-shrink: 0;
-
-  .nav-buttons {
-    display: flex;
-    gap: 0.25rem;
-  }
-
-  .nav-divider {
-    width: 1px;
-    height: 1rem;
-    background: var(--ui-border);
-  }
-
-  .nav-breadcrumbs {
-    flex: 1;
-    overflow-x: auto;
-    scrollbar-width: none;
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
+  padding: 0.3rem 0.55rem;
+  border-bottom: 1px solid var(--ui-border);
 }
-
-.dialog-workspace {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.sidebar {
-  width: 12rem;
-  border-right: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-  padding: 0.5rem;
-  overflow-y: auto;
-  flex-shrink: 0;
-
-  .sidebar-section {
-    margin-bottom: 1rem;
-
-    .section-title {
-      display: flex;
-      align-items: center;
-      gap: 0.375rem;
-      font-size: 0.6875rem;
-      font-weight: 700;
-      color: var(--ui-text-muted);
-      text-transform: uppercase;
-      padding: 0 0.5rem;
-      margin: 0 0 0.25rem 0;
-    }
-
-    .section-items {
-      display: flex;
-      flex-direction: column;
-      gap: 0.125rem;
-    }
-
-    .sidebar-item {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      width: 100%;
-      border: none;
-      background: transparent;
-      padding: 0.375rem 0.5rem;
-      border-radius: 0.375rem;
-      color: var(--ui-text);
-      cursor: pointer;
-      text-align: left;
-      font-size: 0.75rem;
-      transition: background-color 0.1s;
-
-      &:hover {
-        background: var(--ui-bg);
-      }
-
-      &.active {
-        background: color-mix(in srgb, var(--ui-primary) 12%, transparent);
-        color: var(--ui-primary);
-        font-weight: 500;
-      }
-
-      span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-  }
-}
-
-.main-view {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0.75rem;
-  background: var(--ui-bg);
-  position: relative;
-}
-
-.state-alert {
-  margin-bottom: 0.5rem;
-}
-
-.loading-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(var(--ui-bg), 0.7);
+.file-dialog-workspace { display: flex; position: relative; flex: 1; min-height: 0; }
+.file-dialog-workspace > .file-dialog-sidebar { width: min(12rem, 40%); flex: none; }
+.file-dialog-listing { flex: 1; min-width: 0; overflow: auto; padding: 0.4rem; }
+.file-dialog-footer {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  z-index: 10;
-  color: var(--ui-text-muted);
-  font-size: 0.8125rem;
-
-  .spin-icon {
-    font-size: 1.5rem;
-    animation: spin 1s linear infinite;
-  }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 3rem 0;
-  color: var(--ui-text-muted);
-  font-size: 0.8125rem;
-
-  .empty-icon {
-    font-size: 2.5rem;
-    opacity: 0.5;
-    margin-bottom: 0.5rem;
-  }
-}
-
-// Grid layout styles
-.grid-view {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
-  gap: 0.5rem;
-
-  .grid-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    border: 1px solid transparent;
-    background: transparent;
-    padding: 0.5rem;
-    border-radius: 0.5rem;
-    cursor: pointer;
-    text-align: center;
-    width: 100%;
-    transition: background-color 0.15s, border-color 0.15s;
-
-    &:hover {
-      background: var(--ui-bg-elevated);
-    }
-
-    &.selected {
-      background: color-mix(in srgb, var(--ui-primary) 10%, transparent);
-      border-color: var(--ui-primary);
-    }
-
-    .icon-container {
-      position: relative;
-      margin-bottom: 0.25rem;
-    }
-
-    .file-icon {
-      font-size: 2.25rem;
-      display: block;
-
-      &.icon-dir {
-        color: var(--ui-warning);
-      }
-
-      &.icon-file {
-        color: var(--ui-text-muted);
-      }
-    }
-
-    .check-badge {
-      position: absolute;
-      top: -0.25rem;
-      right: -0.25rem;
-      font-size: 0.875rem;
-      color: var(--ui-primary);
-      background: var(--ui-bg);
-      border-radius: 50%;
-    }
-
-    .file-name {
-      font-size: 0.75rem;
-      word-break: break-all;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-      line-height: 1.2;
-    }
-  }
-}
-
-// List layout styles
-.list-view {
-  .file-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.75rem;
-
-    th, td {
-      padding: 0.375rem 0.5rem;
-      text-align: left;
-    }
-
-    th {
-      border-bottom: 1px solid var(--ui-border);
-      color: var(--ui-text-muted);
-      font-weight: 600;
-    }
-
-    tr {
-      border-bottom: 1px solid color-mix(in srgb, var(--ui-border) 40%, transparent);
-      cursor: pointer;
-
-      &:hover {
-        background: var(--ui-bg-elevated);
-      }
-
-      &.selected {
-        background: color-mix(in srgb, var(--ui-primary) 10%, transparent);
-        color: var(--ui-primary);
-      }
-    }
-
-    .col-name {
-      width: 65%;
-    }
-
-    .name-cell {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-    }
-
-    .file-icon-mini {
-      font-size: 1rem;
-      flex-shrink: 0;
-
-      &.icon-dir {
-        color: var(--ui-warning);
-      }
-
-      &.icon-file {
-        color: var(--ui-text-muted);
-      }
-    }
-
-    .item-name {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-  }
-}
-
-.dialog-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0.75rem;
+  gap: 0.3rem;
+  max-height: 55%;
+  overflow: auto;
   border-top: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-  flex-shrink: 0;
-
-  .dialog-footer-left {
-    .filter-hint {
-      font-size: 0.6875rem;
-      color: var(--ui-text-muted);
-    }
+  padding: 0.4rem;
+  font-size: 0.75rem;
+}
+.file-dialog-fields { display: flex; flex-wrap: wrap; align-items: start; gap: 0.4rem; }
+.file-dialog-fields > * { flex: 1 1 8rem; min-width: 0; }
+.file-dialog-selection ul { max-height: 5rem; overflow: auto; }
+@container (max-width: 520px) {
+  .file-dialog-workspace > .file-dialog-sidebar {
+    position: absolute;
+    z-index: 20;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(14rem, 75%);
+    background: var(--ui-bg);
+    box-shadow: 4px 0 12px rgb(0 0 0 / 18%);
   }
-
-  .dialog-footer-right {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-
-    .filename-input {
-      width: 12rem;
-    }
-  }
+}
+@container window-dialog (max-height: 300px) {
+  .file-dialog { height: auto; min-height: 100%; }
+  .file-dialog-workspace { flex: none; min-height: 6rem; }
+  .file-dialog-workspace > .file-dialog-sidebar { height: auto; max-height: 9rem; }
+  .file-dialog-listing, .file-dialog-footer { overflow: visible; }
+  .file-dialog-footer { max-height: none; }
+}
+@container window-dialog (max-height: 300px) and (max-width: 520px) {
+  .file-dialog-workspace { flex-direction: column; }
+  .file-dialog-workspace > .file-dialog-sidebar { position: static; width: 100%; box-shadow: none; }
 }
 </style>

@@ -122,8 +122,12 @@
         { "name": "WindowPromptOptions", "kind": "interface", "file": "layers/core/app/stores/window-dialog.ts" },
         { "name": "useFileDialog", "kind": "composable", "file": "layers/core/app/composables/useFileDialog.ts" },
         { "name": "useFileDialogStore", "kind": "store", "file": "layers/core/app/stores/file-dialog.ts" },
-        { "name": "FileDialogOptions", "kind": "interface", "file": "layers/core/app/stores/file-dialog.ts" },
-        { "name": "FileDialogResult", "kind": "interface", "file": "layers/core/app/stores/file-dialog.ts" }
+        { "name": "FileDialogApi", "kind": "interface", "file": "layers/core/app/composables/useFileDialog.ts" },
+        { "name": "OpenFileDialogOptions", "kind": "interface", "file": "layers/core/app/contracts/file-dialog.ts" },
+        { "name": "OpenDirectoryDialogOptions", "kind": "interface", "file": "layers/core/app/contracts/file-dialog.ts" },
+        { "name": "SaveFileDialogOptions", "kind": "interface", "file": "layers/core/app/contracts/file-dialog.ts" },
+        { "name": "FileDialogFormat", "kind": "type", "file": "layers/core/app/contracts/file-dialog.ts" },
+        { "name": "FileSaveResult", "kind": "interface", "file": "layers/core/app/contracts/file-dialog.ts" }
       ]
     },
     {
@@ -188,6 +192,10 @@
         { "name": "DesktopAppWindow", "kind": "component", "file": "layers/core/app/components/desktop/AppWindow.vue" },
         { "name": "DesktopWindowDialog", "kind": "component", "file": "layers/core/app/components/desktop/DesktopWindowDialog.vue" },
         { "name": "DesktopFileDialog", "kind": "component", "file": "layers/core/app/components/desktop/DesktopFileDialog.vue" },
+        { "name": "DesktopWindowDialogHost", "kind": "component", "file": "layers/core/app/components/desktop/WindowDialogHost.vue" },
+        { "name": "FileBrowserToolbar", "kind": "component", "file": "layers/core/app/components/file-browser/Toolbar.vue" },
+        { "name": "FileBrowserSidebar", "kind": "component", "file": "layers/core/app/components/file-browser/Sidebar.vue" },
+        { "name": "FileBrowserEntries", "kind": "component", "file": "layers/core/app/components/file-browser/Entries.vue" },
         { "name": "DesktopIntentChooser", "kind": "component", "file": "layers/core/app/components/desktop/DesktopIntentChooser.vue" },
         { "name": "DesktopClipboardHistory", "kind": "component", "file": "layers/core/app/components/desktop/DesktopClipboardHistory.vue" },
         { "name": "DesktopEditableContextMenu", "kind": "component", "file": "layers/core/app/components/desktop/DesktopEditableContextMenu.vue" },

@@ -40,47 +40,64 @@ describe('window dialog queue', () => {
     await expect(result).resolves.toBe('')
   })
 
-  it('keeps results and initial values separate across owner windows in arrival order', async () => {
+  it('runs each owner independently and uses a FIFO across ordinary request types', async () => {
     const desktop = useDesktopStore()
     const first = desktop.openWindow(app)
     const second = desktop.openWindow(app)
     const dialogs = useWindowDialogStore()
     const one = dialogs.prompt({ windowId: first, initialValue: 'one' })
     const two = dialogs.prompt({ windowId: second, initialValue: 'two' })
-    const confirmation = dialogs.confirm({ windowId: first })
-    const firstId = dialogs.active!.id
+    const file = dialogs.requestFile(first, { kind: 'open-directory', options: {} })
+    const confirm = dialogs.confirm({ windowId: first })
+    const global = dialogs.alert({})
+    const firstId = dialogs.activeFor(first)!.id
+    const secondId = dialogs.activeFor(second)!.id
 
-    expect(dialogs.active).toMatchObject({ options: { windowId: first, initialValue: 'one' } })
+    expect(dialogs.activeFor(first)).toMatchObject({ options: { initialValue: 'one' } })
+    expect(dialogs.activeFor(second)).toMatchObject({ options: { initialValue: 'two' } })
+    dialogs.submit(secondId, 'second result')
+    await expect(two).resolves.toBe('second result')
+    expect(dialogs.active).toMatchObject({ kind: 'alert' })
+    dialogs.cancel(dialogs.active!.id)
+    await global
+
     dialogs.submit(firstId, 'first result')
     await expect(one).resolves.toBe('first result')
-    expect(dialogs.active).toMatchObject({ options: { windowId: second, initialValue: 'two' } })
+    expect(dialogs.activeFor(first)).toMatchObject({ kind: 'file' })
     dialogs.cancel(firstId)
-    expect(dialogs.active?.options.windowId).toBe(second)
-    dialogs.submit(dialogs.active!.id, 'second result')
-    await expect(two).resolves.toBe('second result')
-    dialogs.submit(dialogs.active!.id)
-    await expect(confirmation).resolves.toBe(true)
-    expect(dialogs.active).toBeUndefined()
+    const ref = { mountId: 'drive', path: '/' }
+    dialogs.finishFile(dialogs.activeFor(first)!.id, ref)
+    await expect(file).resolves.toEqual(ref)
+    dialogs.submit(dialogs.activeFor(first)!.id)
+    await expect(confirm).resolves.toBe(true)
   })
 
-  it('cancels all requests of a closed window and preserves requests from other windows', async () => {
+  it('only settles the top child and cancels the whole stack and queue on window close', async () => {
     const desktop = useDesktopStore()
     const owner = desktop.openWindow(app)
     const other = desktop.openWindow(app)
     const dialogs = useWindowDialogStore()
-    const prompt = dialogs.prompt({ windowId: owner })
+    const file = dialogs.requestFile(owner, { kind: 'save-file', options: {} })
+    const fileId = dialogs.activeFor(owner)!.id
+    const queued = dialogs.confirm({ windowId: owner })
     const otherPrompt = dialogs.prompt({ windowId: other, initialValue: 'other' })
-    const confirm = dialogs.confirm({ windowId: owner })
-    const alert = dialogs.alert({ windowId: owner })
+    const child = dialogs.prompt({ windowId: owner }, fileId)
+    const childId = dialogs.activeFor(owner)!.id
+    dialogs.cancel(fileId)
+    expect(dialogs.activeFor(owner)?.id).toBe(childId)
+    dialogs.submit(childId, 'Folder')
+    await expect(child).resolves.toBe('Folder')
+    expect(dialogs.activeFor(owner)?.id).toBe(fileId)
+    await expect(dialogs.confirm({ windowId: other }, fileId)).resolves.toBe(false)
+    const overwrite = dialogs.confirm({ windowId: owner }, fileId)
 
     desktop.closeWindow(owner)
-    await expect(prompt).resolves.toBeNull()
-    await expect(confirm).resolves.toBe(false)
-    await expect(alert).resolves.toBeUndefined()
-    expect(dialogs.active).toMatchObject({ options: { windowId: other, initialValue: 'other' } })
-    dialogs.cancel(dialogs.active!.id)
+    await expect(file).resolves.toBeNull()
+    await expect(overwrite).resolves.toBe(false)
+    await expect(queued).resolves.toBe(false)
+    expect(dialogs.activeFor(other)).toMatchObject({ options: { initialValue: 'other' } })
+    dialogs.cancel(dialogs.activeFor(other)!.id)
     await expect(otherPrompt).resolves.toBeNull()
-    expect(dialogs.active).toBeUndefined()
     await expect(dialogs.confirm({ windowId: owner })).resolves.toBe(false)
   })
 

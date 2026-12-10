@@ -288,7 +288,7 @@
     }
   },
   "dialogs.useWindowDialogStore": {
-    "summary": "Pinia store managing the FIFO dialog request queue and automatically cancelling dialogs when their owner window closes."
+    "summary": "Manages a FIFO queue and a nested dialog stack for each owner."
   },
   "dialogs.WindowDialogApi": {
     "summary": "Method interface returned by useWindowDialog() providing prompt, confirm, and alert."
@@ -303,21 +303,47 @@
     "summary": "Text input dialog options supporting initialValue, placeholder, allowEmpty, and synchronous validation."
   },
   "dialogs.useFileDialog": {
-    "summary": "Composable for opening the shared file picker, directory picker, or save-as dialog.",
+    "summary": "Opens the OS file dialogs inside the owning window.",
+    "params": {
+      "windowId": "ID of the window making the request."
+    },
     "members": {
-      "open": "Return one reference, an array of selected references or null on cancellation."
+      "openFile": "Select one file.",
+      "openFiles": "Return multiple references in selection order.",
+      "openDirectory": "Return the selected folder or the current folder.",
+      "saveFile": "Return a destination, selected format and overwrite approval."
     }
   },
   "dialogs.useFileDialogStore": {
-    "summary": "Pinia store coordinating file dialog visibility, current directory, extension filters, and Promise resolution."
+    "summary": "Enqueues file requests and persists the last used folder for each app."
   },
-  "dialogs.FileDialogOptions": {
-    "summary": "Configuration passed to useFileDialog().open() including mode (open-file / open-directory / save-file), filters, multiple selection, and initial path."
-  },
-  "dialogs.FileDialogResult": {
-    "summary": "Confirmed file or directory selection containing mountId, path, and optional overwrite confirmation flag.",
+  "dialogs.FileDialogApi": {
+    "summary": "File dialog methods with operation-specific return types.",
     "members": {
-      "overwrite": "True when the user explicitly approves replacing a selected save target."
+      "openFile": "Select one file.",
+      "openFiles": "Return multiple references in selection order.",
+      "openDirectory": "Return the selected folder or the current folder.",
+      "saveFile": "Return a destination, selected format and overwrite approval."
+    }
+  },
+  "dialogs.OpenFileDialogOptions": {
+    "summary": "Title, initial folder and format groups for selecting files."
+  },
+  "dialogs.OpenDirectoryDialogOptions": {
+    "summary": "Specify the initial directory with a FileRef."
+  },
+  "dialogs.SaveFileDialogOptions": {
+    "summary": "Suggested filename, initial folder and formats for choosing a save destination."
+  },
+  "dialogs.FileDialogFormat": {
+    "summary": "Named extension and MIME conditions with an optional save extension, or an explicit all-files format."
+  },
+  "dialogs.FileSaveResult": {
+    "summary": "Confirmed destination, selected format, and overwrite approval.",
+    "members": {
+      "file": "FileRef to pass to the file system when writing.",
+      "format": "Selected format, or null when no format was supplied.",
+      "overwrite": "True when replacement of an existing file was approved."
     }
   },
   "notifications-clipboard.useDesktopNotification": {
@@ -334,7 +360,7 @@
     "summary": "Composable exposing clipboard history, copy helpers, destructive clear confirmation, and active input insertion.",
     "members": {
       "copyText": "Store text in history and sync to the native clipboard when configured and permitted.",
-      "pasteEntry": "Paste an entry into the current or supplied editable element."
+      "pasteEntry": "Paste an entry into an eligible input or app. Hidden windows and content behind a modal cannot receive it."
     }
   },
   "notifications-clipboard.useClipboardStore": {
@@ -420,7 +446,19 @@
     "summary": "Global modal host subscribed to useWindowDialogStore to render queued prompt, confirm, and alert dialogs."
   },
   "components.DesktopFileDialog": {
-    "summary": "Shared file browser and save dialog bound to useFileDialogStore across internal OPFS and external mounts."
+    "summary": "File picker and save destination dialog rendered inside its owning window."
+  },
+  "components.DesktopWindowDialogHost": {
+    "summary": "Renders a window’s dialog stack and manages focus and keyboard input for the top dialog."
+  },
+  "components.FileBrowserToolbar": {
+    "summary": "History and breadcrumbs, search, sorting and layout controls."
+  },
+  "components.FileBrowserSidebar": {
+    "summary": "Drives, favorites and lazily expanded folder trees."
+  },
+  "components.FileBrowserEntries": {
+    "summary": "Grid and list views with icons and entry selection and activation events."
   },
   "components.DesktopIntentChooser": {
     "summary": "App selection modal presenting recommended and fallback receivers with one-time or default association choices."
