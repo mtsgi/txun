@@ -5,14 +5,6 @@ export default defineNuxtConfig({
     version: '1.0.0'
   },
 
-  components: [
-    {
-      path: './components/apps',
-      global: true,
-      prefix: 'Apps'
-    }
-  ],
-
   i18n: {
     locales: [
       { code: 'ja', file: 'ja.json', name: '日本語' },

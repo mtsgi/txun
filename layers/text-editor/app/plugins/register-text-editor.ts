@@ -1,6 +1,9 @@
+import TextEditor from '../components/apps/TextEditor.vue'
 import { fileConditions } from '../editor/formats'
 
-export default defineNuxtPlugin(() => {
+export default defineNuxtPlugin((app) => {
+  // The launcher and its offline error state are available before the engine loads.
+  app.vueApp.component('AppsTextEditor', TextEditor)
   const store = useDesktopStore()
 
   store.registerApp({
