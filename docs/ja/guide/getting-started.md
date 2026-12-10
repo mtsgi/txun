@@ -38,3 +38,5 @@ TxunOS は **Nuxt 4（SPA）** と **Nuxt UI v4** で構築されたブラウザ
 - 初めてリポジトリを触る方は [環境構築](./setup.md#installation) へ進んでください。
 - すぐに独自アプリ Layer を作ってみたい方は [最小アプリの作成](../cookbook/minimal-app.md#registration) から始められます。
 - OS 内の Terminal からは `intent open txun://docs/guide/setup#installation` のように任意のページ・見出しを直接開けます。
+
+- [テキストエディターで文書を編集・復元する](./text-editor.md#editing)。

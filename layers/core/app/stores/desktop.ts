@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
 import type { IntentRule } from '../utils/intent'
+import { windowCloseCoordinator } from '../utils/window-close'
+import type { WindowCloseGuard } from '../utils/window-close'
 import { clampPosition } from '../utils/window-manager'
 import type { TaskbarInsets } from '../utils/window-manager'
 
@@ -185,11 +187,13 @@ export interface DesktopState {
   showTopVDesktopBar: boolean
   /** カスタマイズ可能なキーボードショートカット */
   shortcuts: Record<string, string>
+  closePresentation: number
 }
 
 export const useDesktopStore = defineStore('desktop', {
   state: (): DesktopState => ({
     windows: [],
+    closePresentation: 0,
     focusedWindowId: null,
     virtualDesktops: [{ id: 'desktop-1', name: 'Desktop 1' }],
     activeVirtualDesktopId: 'desktop-1',
@@ -310,14 +314,49 @@ export const useDesktopStore = defineStore('desktop', {
       return id
     },
 
+    registerCloseGuard(id: string, guard: WindowCloseGuard): () => void {
+      const { guards } = windowCloseCoordinator(this)
+      guards.set(id, guard)
+      return () => {
+        if (guards.get(id) === guard) guards.delete(id)
+      }
+    },
+
+    hasCloseGuard(id: string): boolean {
+      return windowCloseCoordinator(this).guards.has(id)
+    },
+
     /**
      * 指定 ID のウィンドウを閉じる。
      * @param id - 閉じるウィンドウの ID
      */
-    closeWindow(id: string): void {
-      const idx = this.windows.findIndex(w => w.id === id)
-      if (idx !== -1) this.windows.splice(idx, 1)
-      if (this.focusedWindowId === id) this.focusedWindowId = null
+    closeWindow(id: string): Promise<boolean> {
+      return this.closeWindows([id])
+    },
+
+    /** Close the named windows as one request only after all applicable guards approve. */
+    closeWindows(ids: readonly string[]): Promise<boolean> {
+      const requested = [...new Set(ids)].sort()
+      return windowCloseCoordinator(this).request({
+        key: 'windows:' + JSON.stringify(requested),
+        targets: () => {
+          const current = requested.filter(id => this.getWindowById(id))
+          return current.length ? current : undefined
+        },
+        present: this.presentCloseWindow,
+        remove: (closed) => {
+          this.windows = this.windows.filter(window => !closed.includes(window.id))
+          if (this.focusedWindowId && closed.includes(this.focusedWindowId)) this.focusedWindowId = null
+        }
+      })
+    },
+
+    presentCloseWindow(id: string): void {
+      const window = this.getWindowById(id)
+      if (!window) return
+      this.switchVirtualDesktop(window.virtualDesktopId)
+      this.restoreWindow(id)
+      this.closePresentation++
     },
 
     /**
@@ -445,15 +484,23 @@ export const useDesktopStore = defineStore('desktop', {
      * 削除対象のデスクトップに属するウィンドウは全閉じされる。
      * @param id - 削除する仮想デスクトップの ID
      */
-    removeVirtualDesktop(id: string): void {
-      if (this.virtualDesktops.length <= 1) return
-      this.windows = this.windows.filter(w => w.virtualDesktopId !== id)
-      const idx = this.virtualDesktops.findIndex(d => d.id === id)
-      if (idx !== -1) this.virtualDesktops.splice(idx, 1)
-      if (this.activeVirtualDesktopId === id) {
-        const remaining = this.virtualDesktops[0]
-        if (remaining) this.activeVirtualDesktopId = remaining.id
-      }
+    removeVirtualDesktop(id: string): Promise<boolean> {
+      return windowCloseCoordinator(this).request({
+        key: `desktop:${id}`,
+        targets: () => this.virtualDesktops.length > 1 && this.virtualDesktops.some(desktop => desktop.id === id)
+          ? this.windows.filter(window => window.virtualDesktopId === id).map(window => window.id)
+          : undefined,
+        present: this.presentCloseWindow,
+        remove: (ids) => {
+          this.windows = this.windows.filter(window => !ids.includes(window.id))
+          if (this.focusedWindowId && ids.includes(this.focusedWindowId)) this.focusedWindowId = null
+          this.virtualDesktops = this.virtualDesktops.filter(desktop => desktop.id !== id)
+          if (this.activeVirtualDesktopId === id) {
+            const remaining = this.virtualDesktops[0]
+            if (remaining) this.activeVirtualDesktopId = remaining.id
+          }
+        }
+      })
     },
 
     /**

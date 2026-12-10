@@ -43,3 +43,8 @@ The starting folder is the available `initialDirectory`, the app’s last confir
 Saving starts with `suggestedName`. If the name has no extension, the selected format’s `defaultExtension` is appended. An explicit mismatched extension produces a warning. If the final path identifies an existing file, the dialog asks for overwrite approval. After confirmation, pass `file` and `overwrite` to the file system and handle collisions or permission errors from the write.
 
 See the [file operations recipe](../cookbook/file-operations.md#open-and-read) for single selection, multiple selection and saving examples.
+
+<a id="multiple-choices"></a>
+## Multiple actions
+
+Choose a named action with useWindowDialog(windowId).choose(). Each choice has an ID and label and may use the destructive style. The result is the choice ID or null.

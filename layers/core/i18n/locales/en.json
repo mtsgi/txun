@@ -151,6 +151,7 @@
           "TYPE_CONFLICT": "A file and folder cannot replace each other.",
           "QUOTA_EXCEEDED": "There is not enough storage space.",
           "INITIALIZATION_FAILED": "Could not initialize the file system.",
+          "FILE_CHANGED": "The file changed before the write.",
           "WRITE_FAILED": "Could not complete the write. Check the destination and try again.",
           "CANCELLED": "The operation was cancelled.",
           "UNKNOWN": "The file system operation failed."

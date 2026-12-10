@@ -43,3 +43,8 @@ keywords:
 保存では `suggestedName` を初期入力に使います。拡張子の指定がなければ選択形式の `defaultExtension` を補完します。明示した拡張子が形式と異なる場合は警告されます。既存ファイルを選ぶと、補完後の宛先に対して上書き確認が表示されます。確定後、呼び出し元が `file` と `overwrite` をファイルシステムに渡して書き込み、衝突や権限エラーを処理します。
 
 選択・複数選択・保存のコードは [ファイル操作のレシピ](../cookbook/file-operations.md#open-and-read) を参照してください。
+
+<a id="multiple-choices"></a>
+## 複数の操作
+
+useWindowDialog(windowId).choose() から、ID とラベルを指定した操作を選べます。危険色も指定できます。選択した ID またはキャンセルを示す null が返ります。

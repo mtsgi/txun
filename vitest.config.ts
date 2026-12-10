@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     projects: [
       {
+        resolve: { alias: { '#layers/txunos-core': fileURLToPath(new URL('./layers/core', import.meta.url)) } },
         test: {
           name: 'unit',
           include: ['test/unit/*.{test,spec}.ts'],

@@ -5,7 +5,9 @@
     "members": {
       "openApp": "Open a registered app by ID. Returns undefined when the app is missing.",
       "setLocale": "Update both desktop state and Nuxt i18n.",
-      "setTheme": "Update both desktop state and Nuxt UI color mode."
+      "setTheme": "Update both desktop state and Nuxt UI color mode.",
+      "closeWindow": "Await whether the close request succeeded.",
+      "closeWindows": "Request one guarded close for a batch of windows."
     }
   },
   "window-manager.useVirtualDesktop": {
@@ -13,7 +15,8 @@
     "members": {
       "switchDesktop": "Switch to a virtual desktop by ID.",
       "moveWindowToDesktop": "Pass the window ID and destination desktop ID.",
-      "openOverview": "Open the Mission Control style Overview."
+      "openOverview": "Open the Mission Control style Overview.",
+      "removeDesktop": "Await whether the desktop and its windows were removed."
     }
   },
   "window-manager.useDesktopStore": {
@@ -21,7 +24,11 @@
     "members": {
       "registerApp": "Register AppMeta from a layer plugin for launcher discovery and Intent resolution.",
       "openWindow": "Open a window and return the ID used for owned dialogs and receivers.",
-      "closeWindow": "Close the window by ID. Closing it also ends the Intent receiver lifecycle."
+      "closeWindow": "Close by ID after guards approve.",
+      "removeVirtualDesktop": "Remove the desktop after all affected window guards approve.",
+      "registerCloseGuard": "Register a guard and return a callback to unregister it.",
+      "hasCloseGuard": "Test whether a window currently has a guard.",
+      "closeWindows": "Request one guarded close for a batch of windows."
     }
   },
   "window-manager.useShortcuts": {
@@ -291,7 +298,10 @@
     "summary": "Manages a FIFO queue and a nested dialog stack for each owner."
   },
   "dialogs.WindowDialogApi": {
-    "summary": "Method interface returned by useWindowDialog() providing prompt, confirm, and alert."
+    "summary": "Method interface returned by useWindowDialog() providing prompt, confirm, and alert.",
+    "members": {
+      "choose": "Return the selected action ID or null."
+    }
   },
   "dialogs.WindowDialogOptions": {
     "summary": "Common dialog options specifying title, description, confirm label, and optional owner windowId."
@@ -333,17 +343,24 @@
     "summary": "Specify the initial directory with a FileRef."
   },
   "dialogs.SaveFileDialogOptions": {
-    "summary": "Suggested filename, initial folder and formats for choosing a save destination."
+    "summary": "Suggested filename, initial folder and formats for choosing a save destination.",
+    "members": {
+      "verifyTargetVersion": "Capture the target version at overwrite approval."
+    }
   },
   "dialogs.FileDialogFormat": {
-    "summary": "Named extension and MIME conditions with an optional save extension, or an explicit all-files format."
+    "summary": "Named extension and MIME conditions with an optional save extension, or an explicit all-files format.",
+    "members": {
+      "filenames": "Match complete filenames without regard to case."
+    }
   },
   "dialogs.FileSaveResult": {
     "summary": "Confirmed destination, selected format, and overwrite approval.",
     "members": {
       "file": "FileRef to pass to the file system when writing.",
       "format": "Selected format, or null when no format was supplied.",
-      "overwrite": "True when replacement of an existing file was approved."
+      "overwrite": "True when replacement of an existing file was approved.",
+      "expectedVersion": "Approved version or null for a new target when verification was requested."
     }
   },
   "notifications-clipboard.useDesktopNotification": {
@@ -478,5 +495,58 @@
   },
   "components.DesktopAppLauncher": {
     "summary": "App launcher panel supporting registered app grids, search filtering, and custom folders."
+  },
+  "window-manager.useWindowCloseGuard": {
+    "summary": "Register a scoped guard for the given window."
+  },
+  "window-manager.WindowCloseGuard": {
+    "summary": "Approve or veto a close request."
+  },
+  "window-manager.WindowCloseContext": {
+    "summary": "Supplies the closing windows and presents a window for confirmation.",
+    "members": {
+      "windowIds": "The set of windows in this request.",
+      "present": "Restore and raise the requested window on its desktop.",
+      "isCurrent": "Check whether the closing scope still contains the approved windows."
+    }
+  },
+  "window-manager.WindowCloseApproval": {
+    "summary": "Revalidate, commit, and clean up a staged close approval.",
+    "members": {
+      "validate": "Check whether the approval still applies.",
+      "commit": "Finalize after approvals and return whether to continue.",
+      "settled": "Release resources after the request settles. The boolean indicates whether the windows closed."
+    }
+  },
+  "filesystem.FileVersion": {
+    "summary": "Size, timestamp and digest of one captured file."
+  },
+  "filesystem.FileWriteOptions": {
+    "summary": "Optional revision precondition and notification ID for writes.",
+    "members": {
+      "expectedVersion": "Omit for the original overwrite behavior. null expects an absent target.",
+      "writeId": "Included in the successful change notification."
+    }
+  },
+  "filesystem.getFileVersion": {
+    "summary": "Fingerprint one captured File and its metadata."
+  },
+  "filesystem.sameFileVersion": {
+    "summary": "Compare all three fields of two versions."
+  },
+  "dialogs.WindowChoiceOptions": {
+    "summary": "Options for a dialog with named actions and cancel."
+  },
+  "components.IsolatedHtmlPreview": {
+    "summary": "Displays HTML and inline CSS in an isolated frame with optional scripts.",
+    "members": {
+      "html": "The source to preview.",
+      "title": "Accessible name for the frame.",
+      "allowScripts": "Defaults to false.",
+      "revision": "Change to reload the same snapshot."
+    }
+  },
+  "components.createLocalHtmlPreview": {
+    "summary": "Builds the source for the Core isolated preview frame."
   }
 }

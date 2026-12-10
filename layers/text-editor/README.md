@@ -22,6 +22,12 @@ export default defineNuxtConfig({
 - App registration plugin: `app/plugins/register-text-editor.ts`
 - Locale files: `i18n/locales/ja.json`, `i18n/locales/en.json`
 
+## Editing, previews, and recovery
+
+CodeMirror and its languages and previews load on demand. Views of the same file share editing and history. Manual saves write files and separate IndexedDB checkpoints recover the workspace.
+
+See the [English guide](../../docs/en/guide/text-editor.md) and [Japanese guide](../../docs/ja/guide/text-editor.md).
+
 ## Peer Dependencies
 
 - @txun/core ^1.0.0

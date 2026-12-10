@@ -19,8 +19,8 @@ export function useVirtualDesktop() {
    * 指定 ID の仮想デスクトップを削除する。
    * @param id - 削除する仮想デスクトップの ID
    */
-  function removeDesktop(id: string): void {
-    store.removeVirtualDesktop(id)
+  function removeDesktop(id: string): Promise<boolean> {
+    return store.removeVirtualDesktop(id)
   }
 
   /**

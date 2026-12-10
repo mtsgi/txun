@@ -4,6 +4,7 @@ import type { FileBrowserLayout, FileBrowserLocation } from '../../composables/u
 import { sameFileRef } from '../../composables/useFileFavorites'
 import { basenameFsPath, dirnameFsPath, isValidFsEntryName, joinFsPath } from '../../utils/filesystem-path'
 import { DesktopFileSystemError, mapFileSystemError } from '../../utils/filesystem-types'
+import { getFileVersion, sameFileVersion } from '../../utils/filesystem-version'
 import type { FileRef, FileSystemEntry } from '../../utils/filesystem-types'
 import { matchesFileDialogFormat, resolveFileSaveName } from '../../utils/file-dialog'
 import type { FileDialogRequestOptions, FileDialogOutcome, FileDialogFormat } from '../../contracts/file-dialog'
@@ -210,6 +211,8 @@ async function confirmSave(parent: FileRef, stillCurrent: () => boolean): Promis
   if (!target) return
   const before = collisionVersion
   const existing = await statDestination(parent, target)
+  const verify = props.file.kind === 'save-file' && props.file.options.verifyTargetVersion
+  const expected = verify && existing ? await getFileVersion(await fs.readFileBlob(target)) : null
   if (!stillCurrent()) return
   if (existing) {
     const version = collisionVersion
@@ -223,13 +226,16 @@ async function confirmSave(parent: FileRef, stillCurrent: () => boolean): Promis
     if (!approved || !stillCurrent()) return
     const latest = await statDestination(parent, target)
     if (!stillCurrent()) return
-    if (latest && (version !== collisionVersion || latest.lastModified !== existing.lastModified || latest.size !== existing.size)) {
+    const latestVersion = expected && latest ? await getFileVersion(await fs.readFileBlob(target)) : null
+    if (!stillCurrent()) return
+    if ((expected && (!latestVersion || !sameFileVersion(expected, latestVersion)))
+      || (latest && (version !== collisionVersion || latest.lastModified !== existing.lastModified || latest.size !== existing.size))) {
       error.value = t('core.desktop.fileDialog.locationChanged')
       return
     }
-    finish({ file: target, format: chosen, overwrite: !!latest }, parent)
+    finish({ file: target, format: chosen, overwrite: !!latest, ...(verify ? { expectedVersion: expected } : {}) }, parent)
   } else if (before === collisionVersion) {
-    finish({ file: target, format: chosen, overwrite: false }, parent)
+    finish({ file: target, format: chosen, overwrite: false, ...(verify ? { expectedVersion: null } : {}) }, parent)
   } else {
     error.value = t('core.desktop.fileDialog.locationChanged')
   }

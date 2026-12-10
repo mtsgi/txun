@@ -36,7 +36,8 @@
         "cp": "Copied: {from} -> {to}",
         "open": "Opened {name}",
         "kill": "Closed window {target}",
-        "killAll": "Closed all windows of app {target}"
+        "killAll": "Closed all windows of app {target}",
+        "closeCancelled": "Some windows for {target} stayed open."
       },
       "error": {
         "unsupported": "File System Access API is not supported in this browser.",

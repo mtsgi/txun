@@ -1,5 +1,6 @@
 import { DesktopFileSystemError, mapFileSystemError } from './filesystem-types'
-import type { DirectoryHandle, FileTransferOptions } from './filesystem-types'
+import { getFileVersion, sameFileVersion } from './filesystem-version'
+import type { DirectoryHandle, FileTransferOptions, FileWriteOptions } from './filesystem-types'
 
 /** 不在とアクセスエラーを区別して子ハンドルを取得する。 */
 export async function findEntry(parent: DirectoryHandle, name: string): Promise<FileSystemHandle | undefined> {
@@ -23,10 +24,18 @@ export async function writeEntry(
   parent: DirectoryHandle,
   name: string,
   input: string | Blob | ReadableStream<Uint8Array>,
-  options: FileTransferOptions
+  options: FileWriteOptions
 ): Promise<'create' | 'update'> {
   options.signal?.throwIfAborted()
   const existing = await findEntry(parent, name)
+  if (options.expectedVersion !== undefined) {
+    const expected = options.expectedVersion
+    const unchanged = expected === null
+      ? !existing
+      : existing?.kind === 'file' && sameFileVersion(expected,
+        await getFileVersion(await (existing as FileSystemFileHandle).getFile(), options.signal))
+    if (!unchanged) throw new DesktopFileSystemError('FILE_CHANGED', 'Destination changed', name)
+  }
   if (existing && !options.overwrite) {
     throw new DesktopFileSystemError('ALREADY_EXISTS', 'Destination already exists', name)
   }

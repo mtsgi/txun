@@ -36,3 +36,34 @@ keywords:
 `FileBrowserSidebar` はドライブとお気に入りを表示し、`navigate` と `toggle` を通知します。`expanded`、`treeRows`、`treeErrors` は呼び出し元の `useFileBrowser` から渡します。Files は `drive-heading`・`drive-actions`・`legacy-favorites` に管理操作を追加しています。
 
 `FileBrowserEntries` は `entries`、`selected`、`layout`、`available`、`loading` を受け取り、`select` と `activate` を通知します。選択状態はホストが管理します。各コンポーネントは Core Layer で利用できます。
+
+<a id="isolated-html-preview"></a>
+## 隔離 HTML プレビュー
+
+IsolatedHtmlPreview は不透明オリジンのフレームに HTML とインライン CSS を表示します。外部取得、親ページ・ストレージへのアクセス、ポップアップ、トップレベル遷移は遮断します。インラインスクリプトは既定で無効です。同じ原文を再読み込みするには revision を変更します。
+
+~~~vue title="guarded-preview.vue" sample="guarded-preview"
+<script setup lang="ts">
+const { windowId } = defineProps<{ windowId: string }>()
+const html = ref('')
+const dialog = useWindowDialog(windowId)
+
+useWindowCloseGuard(windowId, async () => {
+  const snapshot = html.value
+  if (!snapshot) return true
+  const action = await dialog.choose({
+    title: 'Discard the preview?',
+    choices: [{ id: 'discard', label: 'Discard', destructive: true }]
+  })
+  return action === 'discard' && { validate: () => html.value === snapshot }
+})
+</script>
+
+<template>
+  <UTextarea v-model="html" />
+  <IsolatedHtmlPreview
+    :html="html"
+    title="HTML preview"
+  />
+</template>
+~~~

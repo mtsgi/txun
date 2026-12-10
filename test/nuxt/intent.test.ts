@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +47,7 @@ describe('Intent app integration', () => {
     registered = desktop.apps.slice()
     vi.spyOn(filesystem, 'restoreMounts').mockResolvedValue()
     vi.spyOn(filesystem, 'stat').mockImplementation(async ref => ({ ...ref, name: ref.path.slice(1), kind: 'file' }))
+    vi.spyOn(filesystem, 'readFileBlob').mockImplementation(async ref => new File([ref.mountId + ':' + ref.path], 'test.txt'))
     vi.spyOn(filesystem, 'readTextFile').mockImplementation(async ref => `${ref.mountId}:${ref.path}`)
     await broker.resetDefaults()
     await broker.setScope('current')
@@ -238,15 +240,16 @@ describe('Intent app integration', () => {
     const wrapper = await mountSuspended(TextEditor, { props: { windowId: id } })
     try {
       await flushPromises()
-      await wrapper.get('textarea').setValue('unsaved draft')
+      await vi.waitFor(() => expect(wrapper.find('.cm-editor').exists()).toBe(true))
+      EditorView.findFromDOM(wrapper.get('.cm-editor').element as HTMLElement)!.dispatch({ changes: { from: 0, insert: 'unsaved draft' } })
       const first = await useIntent().dispatchIntent(openFile(file('alpha', '/same.txt'), file('beta', '/same.txt')))
       expect(first.items.every(item => item.status === 'delivered' && item.windowId === id)).toBe(true)
       await flushPromises()
-      expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('beta:/same.txt')
-      const draft = wrapper.findAll('.tab-item').find(button => button.text().includes('untitled.md'))
+      await vi.waitFor(() => expect(wrapper.get('.cm-content').text(), wrapper.text()).toBe('beta:/same.txt'))
+      const draft = wrapper.findAll('[role=tab]').find(button => button.text().includes('untitled.md'))
       expect(draft).toBeDefined()
       await draft?.trigger('click')
-      expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('unsaved draft')
+      expect(wrapper.get('.cm-content').text()).toBe('unsaved draft')
     } finally {
       wrapper.unmount()
     }

@@ -30,3 +30,8 @@ Independent app layers register themselves during startup by calling `useDesktop
 
 - Use `useVirtualDesktop()` to manage workspaces and toggle Overview (Mission Control).
 - `detectSnapZone`, `applySnapZone`, `clampPosition`, and `cascadePosition` are Vue/Nuxt-free pure functions that respect four-edge `TaskbarInsets`.
+
+<a id="window-close-guards"></a>
+## Window close guards
+
+Register the guard during app setup using the window ID. Core surfaces the dialog owner even when minimized or on another virtual desktop. Return false to veto close. A staged approval validates and finalizes only after the whole request is approved. Await closeWindow, closeWindows, or removeDesktop to obtain the result.

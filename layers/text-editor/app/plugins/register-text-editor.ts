@@ -1,3 +1,5 @@
+import { fileConditions } from '../editor/formats'
+
 export default defineNuxtPlugin(() => {
   const store = useDesktopStore()
 
@@ -15,8 +17,7 @@ export default defineNuxtPlugin(() => {
       {
         actions: ['open', 'edit'],
         kind: 'file',
-        extensions: ['txt', 'md', 'json', 'js', 'ts', 'html', 'css', 'scss'],
-        mimeTypes: ['text/plain', 'text/markdown', 'application/json', 'text/javascript', 'application/javascript', 'text/typescript', 'text/html', 'text/css', 'text/x-scss'],
+        ...fileConditions,
         priority: 10,
         window: 'reuse',
         batch: true

@@ -12,7 +12,7 @@ export type FileSystemErrorCode
   = | 'UNSUPPORTED' | 'NO_MOUNT' | 'AMBIGUOUS_MOUNT' | 'UNAVAILABLE' | 'INVALID_PATH' | 'NOT_FOUND'
     | 'NOT_DIRECTORY' | 'NOT_FILE' | 'PERMISSION_DENIED' | 'ALREADY_EXISTS'
     | 'TYPE_CONFLICT' | 'QUOTA_EXCEEDED' | 'INITIALIZATION_FAILED' | 'WRITE_FAILED'
-    | 'CANCELLED' | 'UNKNOWN'
+    | 'CANCELLED' | 'FILE_CHANGED' | 'UNKNOWN'
 
 /** ドライブの保存先、表示名、利用可能状態。 */
 export interface FileSystemMount {
@@ -36,7 +36,7 @@ export interface FileSystemEntry extends FileRef {
 
 /** ファイルとドライブの変更通知。移動・改名には変更前の参照も含む。 */
 export type FileSystemChange
-  = | { kind: 'create' | 'update' | 'delete', target: FileRef }
+  = | { kind: 'create' | 'update' | 'delete', target: FileRef, writeId?: string }
     | { kind: 'move' | 'rename', source: FileRef, target: FileRef }
     | { kind: 'mount-add' | 'mount-rename' | 'mount-remove' | 'mount-availability', mountId: string }
 
@@ -45,6 +45,20 @@ export interface FileTransferOptions {
   overwrite?: boolean
   signal?: AbortSignal
   onProgress?: (bytes: number) => void
+}
+
+/** A fingerprint of one captured File, including content and its reported metadata. */
+export interface FileVersion {
+  size: number
+  lastModified: number
+  digest: string
+}
+
+/** Optional precondition and notification correlation for writeFile and writeTextFile. */
+export interface FileWriteOptions extends FileTransferOptions {
+  /** null requires an absent target. undefined uses the regular overwrite policy. */
+  expectedVersion?: FileVersion | null
+  writeId?: string
 }
 
 /** OPFS と外部マウントの両方で使用するハンドル。 */

@@ -58,7 +58,7 @@ function getAppComponent(win: WindowState) {
       >
         <component
           :is="getAppComponent(win)"
-          v-if="isVisible(win) || retained.has(win.appId) || dialogs.activeFor(win.id)"
+          v-if="isVisible(win) || retained.has(win.appId) || store.hasCloseGuard(win.id) || dialogs.activeFor(win.id)"
           :window-id="win.id"
         />
       </DesktopAppWindow>
