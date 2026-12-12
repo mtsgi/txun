@@ -29,7 +29,13 @@
         "torch": "Torch",
         "brightness": "Brightness",
         "contrast": "Contrast"
-      }
+      },
+      "record": "Record",
+      "stop": "Stop",
+      "recent": "Open latest",
+      "retry": "Retry",
+      "failed": "Save failed. Change the folder and retry or download the capture.",
+      "pending": "Discard unsaved captures?"
     }
   }
 }

@@ -1,13 +1,13 @@
 ---
 id: cookbook/state-persistence
 title: 設定・状態の永続化
-description: useDesktopStorage を使って IndexedDB にアプリ設定を安全に保存・復元・リセットするコンポーザブル実装レシピです。
+description: useAppStorage を使って IndexedDB にアプリ設定を安全に保存・復元・リセットするコンポーザブル実装レシピです。
 section: cookbook
 order: 4
 keywords:
   - cookbook
   - persistence
-  - useDesktopStorage
+  - useAppStorage
   - IndexedDB
   - 永続化
 ---
@@ -34,7 +34,7 @@ const DEFAULT_PREFS: MyAppPreferences = {
 
 /** IndexedDB からアプリ設定を読み込み、更新時に保存するコンポーザブル例。 */
 export function useMyAppPreferences() {
-  const { loadState, saveState, deleteState } = useDesktopStorage()
+  const { loadState, saveState, deleteState } = useAppStorage('my-app')
   const prefs = ref<MyAppPreferences>({ ...DEFAULT_PREFS })
 
   async function restore(): Promise<void> {
@@ -61,5 +61,5 @@ export function useMyAppPreferences() {
 <a id="best-practices"></a>
 ## 運用のポイント
 
-- 既存の設定キー（`user-settings`, `clipboard-history`, `intent-preferences` 等）と衝突しない専用プレフィックスを付けてください。
-- バイナリファイルや大きなドキュメントデータは `useDesktopStorage` ではなく [ファイルシステム API](../api/filesystem.md#fileref-model)（OPFS）を利用します。
+- 登録したアプリ ID と同じ名前空間を使います。削除時は古いハンドルを破棄します。
+- アプリ専用のバイナリは writeStream、利用者が保存する実ファイルは [ファイルシステム API](../api/filesystem.md#fileref-model) を使用します。

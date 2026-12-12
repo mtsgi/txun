@@ -6,7 +6,7 @@ import IsolatedHtmlPreview from '#layers/txunos-core/app/components/IsolatedHtml
 
 const { windowId } = defineProps<{ windowId: string }>()
 const { t } = useI18n()
-const { saveState, loadState } = useDesktopStorage()
+const { saveState, loadState } = useAppStorage('browser')
 const { readTextFile } = useFileSystem()
 const { resolveCandidates } = useIntent()
 const { notify } = useDesktopNotification()
@@ -35,8 +35,8 @@ interface BrowserSettings {
   homeUrl: string
 }
 
-const BOOKMARK_KEY = `browser-bookmarks-${windowId}`
-const SETTINGS_KEY = `browser-settings-${windowId}`
+const BOOKMARK_KEY = 'bookmarks'
+const SETTINGS_KEY = 'settings'
 const DEFAULT_HOME = 'https://example.com'
 
 /** タブ一覧 */
@@ -294,7 +294,7 @@ onMounted(async () => {
   const [savedBookmarks, savedSettings] = await Promise.all([
     loadState<Bookmark[]>(BOOKMARK_KEY),
     loadState<BrowserSettings>(SETTINGS_KEY)
-  ])
+  ]).catch(() => [null, null] as const)
   if (savedBookmarks) bookmarks.value = savedBookmarks
   if (savedSettings?.homeUrl) {
     homeUrl.value = savedSettings.homeUrl

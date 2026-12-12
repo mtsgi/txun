@@ -49,7 +49,7 @@ export function useEditorWorkspace() {
 function createWorkspace() {
   const fs = useFileSystem()
   const desktop = useDesktopStore()
-  const { saveState, loadState } = useDesktopStorage()
+  const { saveState, loadState } = useAppStorage('text-editor')
   const { t } = useI18n()
   const { notify } = useDesktopNotification()
   const windows = shallowReactive(new Map<string, EditorWindow>())
@@ -536,14 +536,24 @@ function createWorkspace() {
   window.addEventListener('focus', focus)
   window.addEventListener('pagehide', pagehide)
   document.addEventListener('visibilitychange', hidden)
-  useNuxtApp().vueApp.onUnmount(() => {
+  const app = useNuxtApp()
+  const detach = onStorageClear((id, area) => {
+    if (id === 'text-editor' && area === 'data') {
+      workspaces.delete(app)
+      dispose()
+    }
+  })
+  app.vueApp.onUnmount(dispose)
+  function dispose() {
+    detach()
+    clearTimeout(timer)
     unsubscribe()
     unsubscribeWindows()
     session.release()
     window.removeEventListener('focus', focus)
     window.removeEventListener('pagehide', pagehide)
     document.removeEventListener('visibilitychange', hidden)
-  })
+  }
 
   function reserveClose() {
     const previous = closeTail

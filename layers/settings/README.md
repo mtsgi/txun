@@ -32,3 +32,9 @@ export default defineNuxtConfig({
 ## License
 
 MIT
+
+## App storage
+
+Apps contains app details, defaults, guarded data deletion and storage accounting. Measure drive usage on demand. Shared thumbnail storage has a separate limit.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

@@ -178,7 +178,27 @@
         "persisted": "永続化済み",
         "best-effort": "未許可",
         "error": "永続化の状態を確認できませんでした。"
-      }
+      },
+      "applications": "アプリ",
+      "appStorage": "ストレージ",
+      "userData": "ユーザーデータ",
+      "appCache": "キャッシュ",
+      "appTotal": "合計",
+      "openApp": "起動",
+      "clearAppData": "データを削除",
+      "clearAppCache": "キャッシュを削除",
+      "clearWarning": "全タブの該当アプリを終了し、設定・履歴・未保存原稿などを削除します。ドライブ内のファイルは残ります。",
+      "cacheWarning": "生成済みキャッシュを破棄します。次回の表示時に再生成します。",
+      "measure": "使用量を計測",
+      "other": "その他・未計測・推定誤差",
+      "estimated": "オリジン全体の推定使用量 / 容量",
+      "logical": "各項目は論理サイズです。ブラウザ推定値とは異なります。配信キャッシュはオフライン起動のため保持します。",
+      "unmeasured": "未計測",
+      "measurementError": "計測失敗",
+      "unsupportedStorage": "非対応",
+      "sharedPreviews": "共通サムネイル",
+      "applyLimit": "上限を適用",
+      "resetFailed": "削除を中止しました"
     }
   }
 }

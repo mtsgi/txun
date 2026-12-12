@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { useDesktopStorage } from '../composables/useDesktopStorage'
+import { useAppStorage } from '../composables/useAppStorage'
 import { DEFAULT_MOUNT_ID, useFileSystemStore } from './filesystem'
 import { normalizeFsPath } from '../utils/filesystem-path'
 import type { FileRef } from '../utils/filesystem-types'
@@ -10,8 +10,6 @@ import { useWindowDialogStore } from './window-dialog'
 export const useFileDialogStore = defineStore('file-dialog', () => {
   const dialogs = useWindowDialogStore()
   const filesystem = useFileSystemStore()
-  const storage = useDesktopStorage()
-  const recent = new Map<string, FileRef>()
   const writes = new Map<string, Promise<void>>()
 
   /** ファイル要求を親ウィンドウのキューに追加する。 */
@@ -31,14 +29,14 @@ export const useFileDialogStore = defineStore('file-dialog', () => {
     }
     const explicit = await available(initial)
     if (explicit) return explicit
-    const persisted = recent.has(appId) ? undefined : await storage.loadState<FileRef>(storageKey(appId)).catch(() => null)
-    return await available(recent.get(appId) ?? persisted) ?? root
+    const persisted = await useAppStorage(appId).loadState<FileRef>(storageKey(appId)).catch(() => null)
+    return await available(persisted) ?? root
   }
 
   /** 確定した利用先を、同じアプリの確定順に保存する。 */
   function remember(appId: string, ref: FileRef): Promise<void> {
     const target = { mountId: ref.mountId, path: ref.path }
-    recent.set(appId, target)
+    const storage = useAppStorage(appId)
     const write = (writes.get(appId) ?? Promise.resolve())
       .then(() => storage.saveState(storageKey(appId), target))
       .catch(() => {})

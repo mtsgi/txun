@@ -178,7 +178,27 @@
         "persisted": "Persistent storage granted",
         "best-effort": "Persistent storage has not been granted",
         "error": "Could not determine persistence status."
-      }
+      },
+      "applications": "Apps",
+      "appStorage": "Storage",
+      "userData": "User data",
+      "appCache": "Cache",
+      "appTotal": "Total",
+      "openApp": "Launch",
+      "clearAppData": "Delete data",
+      "clearAppCache": "Clear cache",
+      "clearWarning": "Close this app in all tabs and delete preferences, history and drafts. Files on drives are preserved.",
+      "cacheWarning": "Remove cached content. It will be rebuilt on demand.",
+      "measure": "Measure usage",
+      "other": "Other, unmeasured and estimation error",
+      "estimated": "Estimated origin usage / quota",
+      "logical": "Logical sizes can differ from browser estimates. Shell assets are retained for offline launch.",
+      "unmeasured": "Not measured",
+      "measurementError": "Measurement failed",
+      "unsupportedStorage": "Unsupported",
+      "sharedPreviews": "Shared thumbnails",
+      "applyLimit": "Apply limit",
+      "resetFailed": "Deletion cancelled"
     }
   }
 }

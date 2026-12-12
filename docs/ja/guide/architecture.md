@@ -27,7 +27,7 @@ TxunOS の画面ルートは [`DesktopShell`](../api/components.md#desktop-shell
 
 TxunOS は用途に応じて 2 系統の永続化基盤を使い分けます。
 
-1. **アプリ設定・デスクトップ状態**: [`useDesktopStorage`](../api/devices-storage.md#desktop-storage)（IndexedDB `txunos` / `desktop` ストア）
+1. **OS デスクトップ状態**: [`useDesktopStorage`](../api/devices-storage.md#desktop-storage)（IndexedDB `txunos` / `desktop` ストア）
 2. **ユーザーファイル・外部フォルダ**: [`useFileSystem`](../api/filesystem.md#fileref-model)（OPFS 内蔵ドライブ + File System Access API 外部マウント）。すべてのファイル操作は `{ mountId, path }` の `FileRef` で明示指定し、Web Locks により競合を防ぎます。
 
 <a id="intent-broker"></a>
@@ -42,7 +42,9 @@ TxunOS は用途に応じて 2 系統の永続化基盤を使い分けます。
 <a id="offline-and-sw"></a>
 ## Service Worker と Developer Docs オフライン分離
 
-OS 本体（`public/sw.js`）は登録スコープ単位のキャッシュ（`txunos:<encodedScope>:v2`）でアプリシェルと `/_nuxt/` 資産を保持します。Developer Docs は拡張子なしの URL からデータを取得し、サイズと SHA-256 を検証した日英一式を、ベースパスごとの IndexedDB に単一トランザクションで保存します。
+OS 本体（`public/sw.js`）は登録スコープ単位のキャッシュ（`txunos:<encodedScope>:v2`）でアプリシェルと `/_nuxt/` 資産を保持します。Developer Docs は拡張子なしの URL からデータを取得し、サイズと SHA-256 を検証した日英一式を、専用 OPFS に保存し、ベースパスごとの参照を IndexedDB で切り替えます。
 
 > [!IMPORTANT]
 > オフライン準備完了表示は、全ドキュメントデータの一括保存に加えて、Service Worker の有効性およびオフライン再起動に必要なアプリシェル HTML・JS/CSS 資産のキャッシュ保存を確認できた場合にのみ有効化されます。Service Worker のない単独 Layer ホストではオンライン閲覧モードとして動作し、誤ってオフライン準備完了とは表示しません。
+
+アプリ別の状態とキャッシュは [useAppStorage](./gallery.md#contract) で分離します。

@@ -23,3 +23,9 @@ export default defineNuxtConfig({
 ## ライセンス
 
 MIT
+
+## App storage
+
+Usage and limits use the screen-time data namespace.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

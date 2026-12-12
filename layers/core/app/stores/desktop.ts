@@ -1,3 +1,4 @@
+import { blockedApps } from '../utils/app-reset'
 import { defineStore } from 'pinia'
 import type { IntentRule } from '../utils/intent'
 import { windowCloseCoordinator } from '../utils/window-close'
@@ -61,6 +62,15 @@ export type AppIconColor
     | 'slate' | 'gray' | 'zinc' | 'neutral' | 'stone'
 
 export interface AppMeta {
+  /** Localized overview, with English fallback. */
+  description?: Partial<Record<'en' | 'ja', string>>
+  /** Import name and version directly from the layer package manifest. */
+  package?: { name: string, version: string }
+  developer?: string
+  license?: string
+  repository?: string
+  website?: string
+  documentation?: string
   /** アプリ固有の ID */
   id: string
   /** アプリ表示名（フォールバック用） */
@@ -268,6 +278,7 @@ export const useDesktopStore = defineStore('desktop', {
      * @returns 生成したウィンドウの ID
      */
     openWindow(app: AppMeta, options?: Partial<WindowState>, forceNew = false): string {
+      if (blockedApps.has(app.id)) throw new Error('App data reset in progress')
       if (!forceNew && app.multiInstance === false) {
         const existing = this.windows.find(
           w => w.appId === app.id && w.virtualDesktopId === this.activeVirtualDesktopId

@@ -9,7 +9,7 @@ import { fileRefKey as keyFor, type FileBrowserLocation } from '#layers/txunos-c
 import { formatFileSize, getFileIcon, getFileTypeName } from '#layers/txunos-core/app/utils/file-browser'
 import { sameFileRef } from '#layers/txunos-core/app/composables/useFileFavorites'
 import { basenameFsPath, dirnameFsPath, isValidFsEntryName, joinFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
-import { DesktopFileSystemError, mapFileSystemError } from '#layers/txunos-core/app/utils/filesystem-types'
+import { mapFileSystemError } from '#layers/txunos-core/app/utils/filesystem-types'
 import { downloadFile, exportZip } from '../../utils/file-export'
 import { importDrop, importFileList, importHandle } from '../../utils/file-import'
 import type { ImportItem } from '../../utils/file-import'
@@ -28,7 +28,7 @@ const driveManager = useDriveManagement(props.windowId)
 const dialog = useWindowDialog(props.windowId)
 const toErrorMessage = useFileSystemMessages()
 const favoriteStore = useFileFavorites()
-const { favorites, legacy } = favoriteStore
+const { favorites } = favoriteStore
 
 // Interfaces
 interface FileManagerTab extends FileBrowserLocation {
@@ -119,21 +119,6 @@ function toggleFavorite(target: FileRef): void {
   const removing = isFavorite(target)
   favoriteStore.toggle(target)
   notify(t(removing ? 'apps.fileManager.unpinFromFavorites' : 'apps.fileManager.pinToFavorites'), { type: 'success' })
-}
-
-async function assignFavorite(path: string): Promise<void> {
-  if (!current.value || !activeMount.value?.available) return
-  const target = { mountId: current.value.mountId, path }
-  if (!await dialog.confirm({
-    title: t('apps.fileManager.favorites'),
-    description: t('apps.fileManager.assignFavorite', { path, drive: mountLabel(target.mountId) })
-  })) return
-  try {
-    if (!await fileSystem.exists(target)) throw new DesktopFileSystemError('NOT_FOUND', 'Favorite does not exist', path)
-    favoriteStore.assign(target)
-  } catch (error) {
-    localError.value = toErrorMessage(error)
-  }
 }
 
 function createTab(target: FileRef = current.value ?? { mountId: fileSystem.defaultMountId, path: '/' }): void {
@@ -806,20 +791,6 @@ onScopeDispose(() => {
           @navigate="selectTreeLocation"
           @toggle="toggleTree"
         >
-          <template #legacy-favorites>
-            <UButton
-              v-for="path in legacy"
-              :key="path"
-              block
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-link"
-              :label="path"
-              :title="t('apps.fileManager.legacyFavorite')"
-              @click="assignFavorite(path)"
-            />
-          </template>
           <template #drive-heading="{ kind }">
             <UButton
               size="xs"

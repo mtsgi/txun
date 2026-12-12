@@ -1,3 +1,4 @@
+import { name as packageName, version } from '../../package.json'
 import TextEditor from '../components/apps/TextEditor.vue'
 import { fileConditions } from '../editor/formats'
 
@@ -8,6 +9,10 @@ export default defineNuxtPlugin((app) => {
 
   store.registerApp({
     id: 'text-editor',
+    package: { name: packageName, version },
+    description: { ja: 'テキストを編集、保存する', en: 'Edit and save text' },
+    developer: 'mtsgi', license: 'MIT', repository: 'https://github.com/mtsgi/txun',
+    website: 'https://mtsgi.github.io/txun/', documentation: 'txun://docs/',
     name: 'Text Editor',
     nameKey: 'apps.textEditor.name',
     icon: 'i-lucide-file-text',
