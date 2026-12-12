@@ -1,0 +1,25 @@
+{
+  "name": "@txun/gallery",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./nuxt.config.ts"
+  },
+  "files": [
+    "app",
+    "i18n",
+    "nuxt.config.ts"
+  ],
+  "peerDependencies": {
+    "@nuxt/ui": "^4.6.1",
+    "@nuxtjs/i18n": "^10.3.0",
+    "@txun/core": "^1.0.0",
+    "nuxt": "^4.4.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "exifr": "^7.1.3"
+  }
+}

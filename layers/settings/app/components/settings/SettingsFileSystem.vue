@@ -70,6 +70,7 @@ async function requestPersistence(): Promise<void> {
 }
 
 const unsubscribe = fileSystem.subscribe(() => {
+  if (!Object.keys(sizes.value).length) return
   clearTimeout(timer)
   timer = setTimeout(() => {
     void refreshUsage()
@@ -82,7 +83,8 @@ onScopeDispose(() => {
 })
 onMounted(async () => {
   await fileSystem.restoreMounts()
-  await Promise.all([refreshUsage(), fileSystem.refreshPersistence()])
+  await fileSystem.refreshPersistence()
+  estimate.value = await fileSystem.estimateStorage()
 })
 </script>
 

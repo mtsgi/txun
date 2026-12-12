@@ -58,6 +58,8 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
   const treeChildren = shallowReactive(new Map<string, FileSystemEntry[]>())
   const treeErrors = shallowReactive(new Map<string, unknown>())
   const treeVersions = new Map<string, symbol>()
+  let listing: AbortController | undefined
+  let searching: AbortController | undefined
   let listVersion = 0
   let searchVersion = 0
 
@@ -81,6 +83,8 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
   })
 
   async function loadEntries(clear = true): Promise<void> {
+    listing?.abort()
+    listing = new AbortController()
     const version = ++listVersion
     const target = current.value
     error.value = undefined
@@ -91,7 +95,7 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
       return
     }
     try {
-      const result = await fs.listDirectory(target)
+      const result = await fs.listDirectory(target, { signal: listing.signal })
       if (version === listVersion) entries.value = result
     } catch (failure) {
       if (version === listVersion) {
@@ -104,6 +108,9 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
   }
 
   async function performSearch(): Promise<void> {
+    searching?.abort()
+    searching = new AbortController()
+    const { signal } = searching
     const version = ++searchVersion
     const view = location()
     const query = view?.searchQuery.toLowerCase()
@@ -113,7 +120,7 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
     const results: FileSystemEntry[] = []
     async function visit(target: FileRef, depth: number): Promise<void> {
       if (depth > 5 || version !== searchVersion) return
-      const children = await fs.listDirectory(target).catch(() => [])
+      const children = await fs.listDirectory(target, { signal }).catch(() => [])
       if (version !== searchVersion) return
       for (const entry of children) {
         if (entry.name.toLowerCase().includes(query!)) results.push(entry)
@@ -222,6 +229,8 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
   let needsRefresh = false
   const unsubscribe = fs.subscribe((change) => {
     if (current.value && affectsFolder(change, current.value, !!location()?.recursiveSearch && !!location()?.searchQuery)) {
+      listing?.abort()
+      searching?.abort()
       ++listVersion
       ++searchVersion
       needsRefresh = true
@@ -252,6 +261,8 @@ export function useFileBrowser(location: () => FileBrowserLocation | undefined, 
 
   onScopeDispose(() => {
     unsubscribe()
+    listing?.abort()
+    searching?.abort()
     clearTimeout(refreshTimer)
     ++listVersion
     ++searchVersion

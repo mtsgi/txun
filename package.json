@@ -12,6 +12,7 @@
     "layers/dev-tools",
     "layers/file-manager",
     "layers/image-viewer",
+    "layers/gallery",
     "layers/settings",
     "layers/sticky-notes",
     "layers/task-manager",

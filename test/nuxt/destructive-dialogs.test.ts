@@ -16,7 +16,7 @@ import ClipboardApp from '#layers/txunos-clipboard/app/components/apps/Clipboard
 import DesktopClipboardHistory from '#layers/txunos-core/app/components/desktop/DesktopClipboardHistory.vue'
 
 const { loadState } = vi.hoisted(() => ({ loadState: vi.fn() }))
-mockNuxtImport('useDesktopStorage', () => () => ({ loadState, saveState: vi.fn() }))
+mockNuxtImport('useAppStorage', () => () => ({ loadState, saveState: vi.fn() }))
 
 function openApp(appId: string): string {
   const desktop = useDesktopStore()

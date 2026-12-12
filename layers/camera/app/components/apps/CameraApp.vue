@@ -1,5 +1,7 @@
 <script setup lang="ts">
-defineProps<{ windowId: string }>()
+import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
+
+const { windowId } = defineProps<{ windowId: string }>()
 
 const { t } = useI18n()
 const cameraStore = useCameraStore()
@@ -21,66 +23,88 @@ const deviceItems = computed(() =>
 /** アクティブデバイス ID の双方向バインディング */
 const selectedDeviceId = computed({
   get: (): string => cameraStore.activeDeviceId ?? cameraStore.devices[0]?.deviceId ?? '',
-  set: (v: string) => { cameraStore.switchDevice(v) }
+  set: (v: string) => {
+    cameraStore.switchDevice(v)
+  }
 })
 
 // ─── カメラ制御: computed setters ──────────────────────────
 
 const zoomValue = computed({
   get: (): number => cameraStore.settings.zoom ?? cameraStore.capabilities.zoom?.min ?? 1,
-  set: (v: number) => { cameraStore.applyConstraints({ zoom: v }) }
+  set: (v: number) => {
+    cameraStore.applyConstraints({ zoom: v })
+  }
 })
 
 const exposureModeValue = computed({
   get: (): string => cameraStore.settings.exposureMode ?? cameraStore.capabilities.exposureMode?.[0] ?? '',
-  set: (v: string) => { cameraStore.applyConstraints({ exposureMode: v }) }
+  set: (v: string) => {
+    cameraStore.applyConstraints({ exposureMode: v })
+  }
 })
 
 const exposureCompValue = computed({
   get: (): number => cameraStore.settings.exposureCompensation ?? cameraStore.capabilities.exposureCompensation?.min ?? 0,
-  set: (v: number) => { cameraStore.applyConstraints({ exposureCompensation: v }) }
+  set: (v: number) => {
+    cameraStore.applyConstraints({ exposureCompensation: v })
+  }
 })
 
 const focusModeValue = computed({
   get: (): string => cameraStore.settings.focusMode ?? cameraStore.capabilities.focusMode?.[0] ?? '',
-  set: (v: string) => { cameraStore.applyConstraints({ focusMode: v }) }
+  set: (v: string) => {
+    cameraStore.applyConstraints({ focusMode: v })
+  }
 })
 
 const focusDistanceValue = computed({
   get: (): number => cameraStore.settings.focusDistance ?? cameraStore.capabilities.focusDistance?.min ?? 0,
-  set: (v: number) => { cameraStore.applyConstraints({ focusDistance: v }) }
+  set: (v: number) => {
+    cameraStore.applyConstraints({ focusDistance: v })
+  }
 })
 
 const wbModeValue = computed({
   get: (): string => cameraStore.settings.whiteBalanceMode ?? cameraStore.capabilities.whiteBalanceMode?.[0] ?? '',
-  set: (v: string) => { cameraStore.applyConstraints({ whiteBalanceMode: v }) }
+  set: (v: string) => {
+    cameraStore.applyConstraints({ whiteBalanceMode: v })
+  }
 })
 
 const isoValue = computed({
   get: (): number => cameraStore.settings.iso ?? cameraStore.capabilities.iso?.min ?? 0,
-  set: (v: number) => { cameraStore.applyConstraints({ iso: v }) }
+  set: (v: number) => {
+    cameraStore.applyConstraints({ iso: v })
+  }
 })
 
 const torchValue = computed({
   get: (): boolean => cameraStore.settings.torch ?? false,
-  set: (v: boolean) => { cameraStore.applyConstraints({ torch: v }) }
+  set: (v: boolean) => {
+    cameraStore.applyConstraints({ torch: v })
+  }
 })
 
 const brightnessValue = computed({
   get: (): number => cameraStore.settings.brightness ?? cameraStore.capabilities.brightness?.min ?? 0,
-  set: (v: number) => { cameraStore.applyConstraints({ brightness: v }) }
+  set: (v: number) => {
+    cameraStore.applyConstraints({ brightness: v })
+  }
 })
 
 const contrastValue = computed({
   get: (): number => cameraStore.settings.contrast ?? cameraStore.capabilities.contrast?.min ?? 0,
-  set: (v: number) => { cameraStore.applyConstraints({ contrast: v }) }
+  set: (v: number) => {
+    cameraStore.applyConstraints({ contrast: v })
+  }
 })
 
 // ─── フォーカス距離スライダー表示条件 ───────────────────────
 
 /** マニュアルフォーカス時のみフォーカス距離スライダーを表示する */
-const showFocusDistance = computed(() =>
-  !!cameraStore.capabilities.focusDistance && cameraStore.settings.focusMode === 'manual'
+const showFocusDistance = computed(
+  () => !!cameraStore.capabilities.focusDistance && cameraStore.settings.focusMode === 'manual'
 )
 
 // ─── アクション ────────────────────────────────────────────
@@ -95,11 +119,111 @@ async function handleStartCamera(): Promise<void> {
   await cameraStore.startStream(targetId)
 }
 
-/** 写真を撮影する */
-async function handleCapture(): Promise<void> {
-  await cameraStore.capturePhoto()
+const fs = useFileSystem()
+const storage = useAppStorage('camera')
+const picker = useFileDialog(windowId)
+const dialog = useWindowDialog(windowId)
+const intent = useIntent(windowId)
+const folders = ref({
+  photo: { mountId: fs.defaultMountId, path: '/Pictures/Camera' },
+  video: { mountId: fs.defaultMountId, path: '/Videos/Camera' }
+})
+const latest = ref<FileRef>()
+const recorder = shallowRef<MediaRecorder>()
+const recording = ref(false)
+const pending = shallowReactive(new Map<string, Blob>())
+const saving = ref(0)
+const videoUrl = ref('')
+const supportsVideo = typeof MediaRecorder !== 'undefined'
+const restored = storage
+  .loadState<typeof folders.value>('folders')
+  .then((value) => {
+    if (value) folders.value = value
+  })
+  .catch(console.error)
+async function choose(kind: 'photo' | 'video') {
+  const ref = await picker.openDirectory({ initialDirectory: folders.value[kind] })
+  if (!ref) return
+  folders.value[kind] = ref
+  await storage.saveState('folders', folders.value).catch(e => dialog.alert({ description: String(e) }))
 }
-
+async function save(blob: Blob, name: string) {
+  saving.value++
+  try {
+    await restored
+    await fs.restoreMounts()
+    const folder = folders.value[blob.type.startsWith('video') ? 'video' : 'photo']
+    const ref = { mountId: folder.mountId, path: fs.resolvePath(folder.path, name) }
+    await fs.mkdir(folder)
+    await fs.writeFile(ref, blob, { expectedVersion: null })
+    pending.delete(name)
+    latest.value = ref
+  } catch {
+    pending.set(name, blob)
+  } finally {
+    saving.value--
+  }
+}
+function filename(extension: string) {
+  return 'Camera-' + Date.now() + '-' + crypto.randomUUID().slice(0, 8) + '.' + extension
+}
+async function handleCapture() {
+  const url = await cameraStore.capturePhoto()
+  if (!url) return
+  const blob = await (await fetch(url)).blob()
+  await save(blob, filename(blob.type === 'image/png' ? 'png' : 'jpg'))
+}
+function record() {
+  if (recording.value) {
+    recorder.value?.stop()
+    return
+  }
+  if (!videoRef.value?.srcObject) return
+  try {
+    const chunks: Blob[] = []
+    const rec = new MediaRecorder(videoRef.value.srcObject as MediaStream)
+    recorder.value = rec
+    rec.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data)
+    }
+    rec.onstop = () => {
+      recording.value = false
+      if (!chunks.length) return
+      const blob = new Blob(chunks, { type: rec.mimeType || 'video/webm' })
+      if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
+      videoUrl.value = URL.createObjectURL(blob)
+      void save(blob, filename(blob.type.includes('mp4') ? 'mp4' : 'webm'))
+    }
+    rec.start(1000)
+    recording.value = true
+  } catch (e) {
+    void dialog.alert({ description: String(e) })
+  }
+}
+async function view() {
+  if (!latest.value) return
+  const result = await intent.dispatchIntent({ action: 'open', items: [{ kind: 'file', ref: latest.value }] })
+  if (result.status === 'failed' || result.status === 'no-candidate')
+    await dialog.alert({ description: t('core.desktop.intent.failed') })
+}
+function download(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob)
+  cameraStore.downloadPhoto(url, name)
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+useWindowCloseGuard(windowId, async (context) => {
+  if (recording.value) {
+    if (recorder.value?.state === 'recording') recorder.value.stop()
+    return false
+  }
+  if (saving.value) return false
+  if (!pending.size) return true
+  context.present(windowId)
+  return dialog.confirm({ title: t('apps.camera.pending'), destructive: true })
+})
+onBeforeUnmount(() => {
+  if (videoUrl.value) URL.revokeObjectURL(videoUrl.value)
+})
 /** 前後カメラを切り替える */
 async function handleFlip(): Promise<void> {
   if (cameraStore.devices.length <= 1) return
@@ -130,11 +254,14 @@ onUnmounted(() => {
 })
 
 // ストリーム開始後に video 要素へ srcObject を再バインドする
-watch(() => cameraStore.isStreaming, (streaming) => {
-  if (streaming && videoRef.value) {
-    cameraStore.mountVideoElement(videoRef.value)
+watch(
+  () => cameraStore.isStreaming,
+  (streaming) => {
+    if (streaming && videoRef.value) {
+      cameraStore.mountVideoElement(videoRef.value)
+    }
   }
-})
+)
 </script>
 
 <template>
@@ -246,6 +373,52 @@ watch(() => cameraStore.isStreaming, (streaming) => {
         />
       </div>
 
+      <div class="destinations">
+        <UButton
+          v-for="kind in ['photo', 'video'] as const"
+          :key="kind"
+          :icon="kind === 'photo' ? 'i-lucide-camera' : 'i-lucide-video'"
+          size="xs"
+          variant="soft"
+          @click="choose(kind)"
+        >
+          {{ folders[kind].path }}
+        </UButton>
+        <UButton
+          v-if="latest"
+          size="xs"
+          @click="view"
+        >
+          {{ t('apps.camera.recent') }}
+        </UButton>
+        <UButton
+          v-if="videoUrl"
+          size="xs"
+          icon="i-lucide-download"
+          @click="cameraStore.downloadPhoto(videoUrl, 'Camera.webm')"
+        >
+          {{ t('apps.camera.download') }}
+        </UButton>
+        <div
+          v-for="[name, blob] in pending"
+          :key="name"
+        >
+          {{ t('apps.camera.failed') }} {{ name }}
+          <UButton
+            size="xs"
+            :disabled="!!saving"
+            @click="save(blob, name)"
+          >
+            {{ t('apps.camera.retry') }}
+          </UButton>
+          <UButton
+            size="xs"
+            @click="download(name, blob)"
+          >
+            {{ t('apps.camera.download') }}
+          </UButton>
+        </div>
+      </div>
       <!-- プレビュー + コントロール -->
       <div class="camera-content">
         <!-- ビデオプレビュー -->
@@ -450,6 +623,14 @@ watch(() => cameraStore.isStreaming, (streaming) => {
       <!-- アクションバー -->
       <div class="camera-actions">
         <UButton
+          v-if="supportsVideo"
+          :disabled="!cameraStore.isStreaming"
+          :color="recording ? 'error' : 'neutral'"
+          @click="record"
+        >
+          {{ t(recording ? 'apps.camera.stop' : 'apps.camera.record') }}
+        </UButton>
+        <UButton
           icon="i-lucide-circle"
           :label="t('apps.camera.capture')"
           color="primary"
@@ -511,6 +692,14 @@ watch(() => cameraStore.isStreaming, (streaming) => {
 </template>
 
 <style lang="scss" scoped>
+.destinations {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 6px;
+  max-height: 25%;
+  overflow: auto;
+}
 .camera-app {
   display: flex;
   flex-direction: column;
@@ -776,7 +965,9 @@ watch(() => cameraStore.isStreaming, (streaming) => {
 }
 
 .gallery-item-enter-active {
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
 }
 
 .gallery-item-enter-from {

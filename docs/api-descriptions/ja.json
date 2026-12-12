@@ -45,7 +45,14 @@
     "members": {
       "id": "ホスト内で一意なアプリ ID。",
       "component": "Nuxt が登録するコンポーネント名。Apps プレフィックスとファイル名を揃えます。",
-      "intents": "受信する Action、データ種別、照合条件、ウィンドウ方針。"
+      "intents": "受信する Action、データ種別、照合条件、ウィンドウ方針。",
+      "description": "日英の説明",
+      "package": "package.json の名前とバージョン",
+      "developer": "開発者",
+      "license": "ライセンス",
+      "website": "公式サイト",
+      "repository": "ソースコード",
+      "documentation": "文書の URL"
     }
   },
   "window-manager.WindowState": {
@@ -399,7 +406,7 @@
     "summary": "useClipboardStore が管理する履歴・フィルター・検索状態ツリー。"
   },
   "devices-storage.useDesktopStorage": {
-    "summary": "IndexedDB（txunos / desktop ストア）に対して JSON シリアライズ安全な saveState / loadState / deleteState を提供するコンポーザブル。",
+    "summary": "OS 共通のデスクトップ状態用。アプリには useAppStorage を使用します。",
     "members": {
       "loadState": "キーで読み込み、未保存の場合は null を返します。",
       "saveState": "構造化クローン可能な値をアプリ固有のキーに保存します。",
@@ -497,7 +504,7 @@
     "summary": "登録済みアプリ一覧・インクリメンタル検索・フォルダー整理を提供するアプリランチャー。"
   },
   "window-manager.useWindowCloseGuard": {
-    "summary": "指定のウィンドウに終了ガードを登録します。"
+    "summary": "終了準備中に必要な保存を待ち、キャンセルや失敗時には終了を拒否するガードを登録します。"
   },
   "window-manager.WindowCloseGuard": {
     "summary": "終了要求を承認または拒否します。"
@@ -548,5 +555,38 @@
   },
   "components.createLocalHtmlPreview": {
     "summary": "Core の隔離プレビュー用フレームの表示内容を生成します。"
+  },
+  "devices-storage.useAppStorage": {
+    "summary": "終了準備時の確定保存を許可し、削除段階と旧世代からの書き込みを拒否します。",
+    "params": {
+      "appId": "登録済みアプリのID",
+      "area": "data は利用者データ、cache は再生成可能な内容"
+    },
+    "members": {
+      "loadState": "キーがなければ null",
+      "saveState": "JSON 値を保存",
+      "deleteState": "レコードを削除",
+      "entries": "接頭辞で絞ったキーと値",
+      "transaction": "expected を検査し複数の変更を一括確定。value 省略時は削除。",
+      "writeStream": "完了後に参照を切り替える",
+      "readBlob": "File または null",
+      "deleteBlob": "ファイルを削除",
+      "usage": "論理バイト数",
+      "clear": "この領域を初期化し既存ハンドルを失効"
+    }
+  },
+  "devices-storage.onStorageClear": {
+    "summary": "領域の消去を購読します。処理を中断し、実行時状態を初期化してください。戻り値は購読解除関数です。"
+  },
+  "devices-storage.useThumbnail": {
+    "summary": "同時実行数と推定デコードメモリを制限した共通キューでプレビューを生成します。",
+    "members": {
+      "request": "FileSystemEntry・AbortSignal・優先度から縮小 Blob とメタデータを取得。失敗時は undefined。",
+      "limit": "容量上限を取得",
+      "setLimit": "上限を設定して古い画像を解放",
+      "usage": "共有画像の論理サイズ",
+      "stats": "実行中と待機中の件数",
+      "clear": "ジョブを無効化し共通領域を削除"
+    }
   }
 }

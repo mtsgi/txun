@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, onScopeDispose } from 'vue'
 import { basenameFsPath, dirnameFsPath, isValidDriveName, isValidFsEntryName, joinFsPath, normalizeFsPath, splitFsPath } from '../utils/filesystem-path'
 import {
   DEFAULT_MOUNT_ID,
@@ -97,7 +97,22 @@ export const useFileSystemStore = defineStore('filesystem', () => {
   let initializing: Promise<void> | undefined
   let mutationTail = Promise.resolve()
 
+  // 同じオリジンの別タブにも確定した変更だけを伝える。受信分は再送しない。
+  const channel = typeof window !== 'undefined' && typeof BroadcastChannel === 'function'
+    ? new BroadcastChannel('txun:file-changes')
+    : undefined
+  if (channel) {
+    channel.onmessage = event => deliver(event.data)
+    onScopeDispose(() => channel.close())
+  }
   function emit(change: FileSystemChange): void {
+    deliver(change)
+    if ('target' in change && channel) {
+      const ref = (file: FileRef) => ({ mountId: file.mountId, path: file.path })
+      channel.postMessage({ ...change, target: ref(change.target), ...('source' in change ? { source: ref(change.source) } : {}) })
+    }
+  }
+  function deliver(change: FileSystemChange): void {
     for (const listener of subscribers) {
       try {
         listener(change)
@@ -441,22 +456,35 @@ export const useFileSystemStore = defineStore('filesystem', () => {
   }
 
   /** ファイル情報つきで指定ディレクトリを一覧する。 */
-  async function listDirectory(target: FileRef): Promise<FileSystemEntry[]> {
+  async function listDirectory(target: FileRef, options?: { signal: AbortSignal, batch?: (entries: FileSystemEntry[]) => Promise<void> }): Promise<FileSystemEntry[]> {
     return await withErrors(target, async () => {
       const base = checkedPath(target)
       const handle = await directory(await rootFor(target.mountId), base)
       const entries: FileSystemEntry[] = []
+      const batch: FileSystemEntry[] = []
+      const jobs: (() => Promise<void>)[] = []
+      async function flush() {
+        await Promise.all(jobs.splice(0).map(read => read()))
+        options?.signal.throwIfAborted()
+        if (options?.batch && batch.length >= 128) await options.batch(batch.splice(0))
+      }
       for await (const [name, child] of handle.entries()) {
+        options?.signal.throwIfAborted()
         const path = base === '/' ? '/' + name : base + '/' + name
         const entry: FileSystemEntry = { mountId: target.mountId, path, name, kind: child.kind }
         if (child.kind === 'file') {
-          const file = await (child as FileSystemFileHandle).getFile()
-          if (file.type) entry.mime = file.type
-          entry.size = file.size
-          entry.lastModified = file.lastModified
+          jobs.push(() => (child as FileSystemFileHandle).getFile().then((file) => {
+            if (file.type) entry.mime = file.type
+            entry.size = file.size
+            entry.lastModified = file.lastModified
+          }))
         }
-        entries.push(entry)
+        if (options?.batch) batch.push(entry)
+        else entries.push(entry)
+        if (jobs.length >= 4 || batch.length >= 128) await flush()
       }
+      await flush()
+      if (options?.batch && batch.length) await options.batch(batch)
       return entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'directory' ? -1 : 1)
     })
   }

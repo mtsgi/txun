@@ -45,7 +45,14 @@
     "members": {
       "id": "Unique application ID within the host.",
       "component": "Nuxt component registration name. Match the Apps prefix and component filename.",
-      "intents": "Supported actions, data kinds, matching conditions and window policy."
+      "intents": "Supported actions, data kinds, matching conditions and window policy.",
+      "description": "Localized app description",
+      "package": "Name and version imported from package.json",
+      "developer": "Developer",
+      "license": "License",
+      "website": "Project website",
+      "repository": "Source repository",
+      "documentation": "Documentation URL"
     }
   },
   "window-manager.WindowState": {
@@ -399,7 +406,7 @@
     "summary": "State tree interface managed by useClipboardStore."
   },
   "devices-storage.useDesktopStorage": {
-    "summary": "Composable providing JSON-safe IndexedDB persistence (saveState, loadState, deleteState) against the txunos desktop store.",
+    "summary": "OS desktop state. Use useAppStorage for application data.",
     "members": {
       "loadState": "Read a key, or return null when it has no saved value.",
       "saveState": "Persist a structured-cloneable value under an app-specific key.",
@@ -497,7 +504,7 @@
     "summary": "App launcher panel supporting registered app grids, search filtering, and custom folders."
   },
   "window-manager.useWindowCloseGuard": {
-    "summary": "Register a scoped guard for the given window."
+    "summary": "Register a scoped guard. Await saves during close preparation and veto on cancellation or failure."
   },
   "window-manager.WindowCloseGuard": {
     "summary": "Approve or veto a close request."
@@ -548,5 +555,38 @@
   },
   "components.createLocalHtmlPreview": {
     "summary": "Builds the source for the Core isolated preview frame."
+  },
+  "devices-storage.useAppStorage": {
+    "summary": "Persist checkpoints during close preparation. Reject writes during deletion or from cleared generations.",
+    "params": {
+      "appId": "Registered app ID",
+      "area": "data for user content or cache for disposable material"
+    },
+    "members": {
+      "loadState": "Read a key or return null",
+      "saveState": "Save a JSON value",
+      "deleteState": "Remove a record",
+      "entries": "List key and value pairs matching a prefix",
+      "transaction": "Check expected values and commit changes together. Omit value to delete.",
+      "writeStream": "Stream to a new file and commit its pointer after completion",
+      "readBlob": "Read a File or null",
+      "deleteBlob": "Delete a private binary",
+      "usage": "Logical byte count",
+      "clear": "Clear this area and invalidate prior writers"
+    }
+  },
+  "devices-storage.onStorageClear": {
+    "summary": "Subscribe to area clears to cancel work and reset runtime state. Returns a disposer."
+  },
+  "devices-storage.useThumbnail": {
+    "summary": "Generate shared previews with concurrency and estimated decode memory limits.",
+    "members": {
+      "request": "Pass an entry, signal and optional priority. Returns a thumbnail blob with metadata or undefined.",
+      "limit": "Read the budget in bytes",
+      "setLimit": "Set the byte budget and evict old previews",
+      "usage": "Shared preview bytes",
+      "stats": "Running and waiting counts",
+      "clear": "Invalidate work and remove shared previews"
+    }
   }
 }

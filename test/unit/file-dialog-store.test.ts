@@ -9,8 +9,8 @@ import { matchesFileDialogFormat, resolveFileSaveName } from '../../layers/core/
 import type { FileRef, FileSystemEntry } from '../../layers/core/app/utils/filesystem-types'
 
 const { saved } = vi.hoisted(() => ({ saved: new Map<string, FileRef>() }))
-vi.mock('../../layers/core/app/composables/useDesktopStorage', () => ({
-  useDesktopStorage: () => ({
+vi.mock('../../layers/core/app/composables/useAppStorage', () => ({
+  useAppStorage: () => ({
     saveState: async (key: string, value: FileRef) => saved.set(key, value),
     loadState: async (key: string) => saved.get(key) ?? null
   })
