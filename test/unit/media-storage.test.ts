@@ -7,8 +7,35 @@ import { useAppStorage } from '../../layers/core/app/composables/useAppStorage'
 import { thumbnailKey, useThumbnail } from '../../layers/core/app/composables/useThumbnail'
 import { useDesktopStore } from '../../layers/core/app/stores/desktop'
 import { useFileSystemStore } from '../../layers/core/app/stores/filesystem'
-import { resetApp, retireLegacy } from '../../layers/core/app/utils/app-reset'
-import { follow, layout, media, type Library } from '../../layers/gallery/app/catalog'
+import { registerDesktop, resetApp, retireLegacy } from '../../layers/core/app/utils/app-reset'
+import { decodeCost, decodeLimit, resize } from '../../layers/core/app/utils/thumbnail-image'
+import { budget } from '../../layers/core/app/utils/media-budget'
+import { matchesMetadata } from '../../layers/gallery/app/metadata'
+import { references, relink, unavailable, readLibrary, updateLibrary, follow, layout, media, type Library } from '../../layers/gallery/app/catalog'
+
+async function registerTestTab(desktop: ReturnType<typeof useDesktopStore>) {
+  const markers = new Map<string, string>()
+  let name = ''
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('localStorage', {
+    length: 0,
+    setItem: (k: string, v: string) => markers.set(k, v),
+    getItem: (k: string) => markers.get(k),
+    removeItem: (k: string) => markers.delete(k)
+  })
+  vi.stubGlobal('BroadcastChannel', class extends EventTarget {
+    postMessage() {}
+  })
+  vi.stubGlobal('navigator', { locks: {
+    request(key: string, run: () => Promise<unknown>) {
+      if (key.startsWith('txun:desktop:')) name = key
+      return run()
+    },
+    query: async () => ({ held: [{ name }] })
+  } })
+  await registerDesktop(desktop)
+  return markers
+}
 
 const entry = { mountId: 'a', path: '/Pictures/a.jpg', kind: 'file' as const, name: 'a.jpg', size: 20, lastModified: 10 }
 beforeEach(() => {
@@ -54,6 +81,7 @@ it('compares expected values and rolls back a batch after a competing window sav
 
 it('honors a guard for every window before clearing and keeps the other app running', async () => {
   const d = useDesktopStore()
+  await registerTestTab(d)
   const app = { id: 'a', name: 'A', nameKey: 'a', icon: '', component: 'A', defaultWidth: 400, defaultHeight: 400 }
   const a = d.openWindow(app)
   const b = d.openWindow(app)
@@ -219,4 +247,102 @@ it('handles concurrent upgrade attempts on a fresh origin without creating legac
   expect(warn).not.toHaveBeenCalled()
   expect(removeItem).toHaveBeenCalledTimes(1)
   expect((await indexedDB.databases()).map(d => d.name)).toEqual(['txunos-app-storage'])
+})
+
+it('fails closed and blocks new launches and handles throughout reset, including failed cleanup', async () => {
+  const d = useDesktopStore()
+  const app = { id: 'test', name: 'Test', nameKey: 'test', icon: '', component: 'Test', defaultWidth: 400, defaultHeight: 400 }
+  const id = d.openWindow(app)
+  const markers = await registerTestTab(d)
+  expect(await resetApp(d, '@system/thumbnails')).toBe(false)
+  const old = useAppStorage(app.id)
+  await old.saveState('k', 1)
+  let late: typeof old | undefined
+  d.registerCloseGuard(id, async () => {
+    expect(() => d.openWindow(app)).toThrow()
+    late = useAppStorage(app.id)
+    await expect(late.saveState('k', 2)).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(old.saveState('k', 3)).rejects.toMatchObject({ name: 'AbortError' })
+    await useAppStorage('other').saveState('k', 4)
+    return true
+  })
+  await expect(resetApp(d, app.id)).resolves.toBe(true)
+  expect(markers.size).toBe(0)
+  await expect(late!.saveState('k', 5)).rejects.toMatchObject({ name: 'AbortError' })
+  await expect(old.saveState('k', 6)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await useAppStorage('other').loadState('k')).toBe(4)
+  expect(await useAppStorage(app.id).usage()).toBe(0)
+  await useAppStorage(app.id).saveState('k', 9)
+  Object.assign(navigator, { storage: { getDirectory: () => Promise.reject(new Error('disk failure')) } })
+  await expect(resetApp(d, app.id)).rejects.toThrow('disk failure')
+  expect(markers.size).toBe(0)
+  expect(d.openWindow(app)).toBeTruthy()
+  vi.stubGlobal('BroadcastChannel', undefined)
+  expect(await resetApp(d, app.id)).toBe(false)
+  vi.stubGlobal('navigator', {})
+  expect(await resetApp(d, app.id)).toBe(false)
+  expect(await useAppStorage(app.id).loadState('k')).toBe(9)
+})
+
+it('keeps classified FileRefs through eviction, permission loss, cross-drive moves and relinking', async () => {
+  const item = media(entry)!
+  const tags = { favorite: true, tags: ['mountain'], albums: ['Trip'] }
+  await updateLibrary({ roots: [], labels: { }, albums: ['Trip'] }, (lib) => {
+    lib.labels[item.key] = tags
+  })
+  const cache = useAppStorage('gallery', 'cache')
+  await cache.saveState('media:' + item.key, item)
+  await cache.clear()
+  const lib = (await readLibrary(useAppStorage('gallery')))!
+  const ref = references(lib).get(item.key)!
+  expect(ref).toMatchObject({ path: entry.path, type: 'image', unavailable: true })
+  expect(unavailable(ref, { code: 'PERMISSION_DENIED' })).toMatchObject({ missing: false, unavailable: true })
+  expect(unavailable(ref, { code: 'NOT_FOUND' })).toMatchObject({ missing: true, unavailable: false })
+  follow(lib, { kind: 'move', source: entry, target: { mountId: 'external', path: '/unregistered/b.jpg' } })
+  const [key] = references(lib).keys()
+  expect(key).toBe('["external","/unregistered/b.jpg"]')
+  const dest = media({ ...entry, path: '/c.jpg' })!
+  lib.labels[dest.key] = { tags: ['sun'] }
+  relink(lib, key!, dest)
+  expect(lib.labels[dest.key]).toMatchObject({ ...tags, tags: ['sun', 'mountain'] })
+  expect(lib.labels[key!]).toBeUndefined()
+  follow(lib, { kind: 'delete', target: dest })
+  expect(references(lib).size).toBe(0)
+})
+
+it('limits estimated peak decode cost and does not recycle a cancelled fallback until it settles', async () => {
+  const cost = decodeCost(1000000, 6000, 4000, true)
+  expect(cost * 2).toBeGreaterThan(decodeLimit)
+  expect(() => decodeCost(1, 10000, 5000, true)).toThrow()
+  expect(() => decodeCost(32000000, 6000, 4000, true)).toThrow()
+  expect(() => decodeCost(1, 2000, 1200, false)).toThrow()
+  const run = budget(decodeLimit)
+  const a = new AbortController()
+  const close = vi.fn()
+  let finish!: () => void
+  const bitmap = vi.fn(() => new Promise((resolve) => {
+    finish = () => resolve({ close })
+  }))
+  vi.stubGlobal('createImageBitmap', bitmap)
+  const file = new File([], 'a.png')
+  const first = run(decodeLimit, a.signal, () => resize(file, 1200, 600, a.signal))
+  await vi.waitFor(() => expect(bitmap).toHaveBeenCalledWith(file, expect.objectContaining({ resizeWidth: 256, resizeHeight: 128 })))
+  a.abort()
+  const next = vi.fn(async () => 1)
+  const second = run(cost, new AbortController().signal, next)
+  await Promise.resolve()
+  expect(next).not.toHaveBeenCalled()
+  finish()
+  await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+  expect(close).toHaveBeenCalledOnce()
+  expect(await second).toBe(1)
+})
+
+it('distinguishes unparsed, failed and nonmatching candidates', () => {
+  const item = media(entry)!
+  expect(matchesMetadata(item, 500, false, NaN, NaN)).toBe('pending')
+  expect(matchesMetadata({ ...item, dimensionsFailed: true }, 500, false, NaN, NaN)).toBe('failed')
+  expect(matchesMetadata({ ...item, width: 10, height: 20 }, 500, false, NaN, NaN)).toBe('excluded')
+  expect(matchesMetadata(item, 0, true, 20, 40)).toBe('pending')
+  expect(matchesMetadata({ ...item, taken: 29 }, 0, true, 20, 40)).toBe('match')
 })

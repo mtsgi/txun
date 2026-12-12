@@ -557,7 +557,7 @@
     "summary": "Builds the source for the Core isolated preview frame."
   },
   "devices-storage.useAppStorage": {
-    "summary": "Manage IndexedDB JSON records and OPFS streams per app and area.",
+    "summary": "Store data per app and area. Writes during reset or from a cleared generation are rejected.",
     "params": {
       "appId": "Registered app ID",
       "area": "data for user content or cache for disposable material"
@@ -576,10 +576,10 @@
     }
   },
   "devices-storage.onStorageClear": {
-    "summary": "Subscribe to local and cross-tab clear events. Returns a disposer."
+    "summary": "Subscribe to area clears to cancel work and reset runtime state. Returns a disposer."
   },
   "devices-storage.useThumbnail": {
-    "summary": "Schedule visible media on the shared preview queue.",
+    "summary": "Generate shared previews with concurrency and estimated decode memory limits.",
     "members": {
       "request": "Pass an entry, signal and optional priority. Returns a thumbnail blob with metadata or undefined.",
       "limit": "Read the budget in bytes",

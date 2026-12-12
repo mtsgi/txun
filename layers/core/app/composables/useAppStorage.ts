@@ -1,3 +1,5 @@
+import { resetting, resetToken } from '../utils/reset-gate'
+
 type Area = 'data' | 'cache'
 type Change = { key: string, value?: unknown, expected?: unknown }
 type Stored = { key: string, value: unknown, bytes: number, metadata?: unknown, accessed: number }
@@ -62,7 +64,11 @@ export function storageLock<T>(name: string, operation: () => Promise<T>): Promi
 const listeners = new Set<(id: string, area: Area) => void>()
 const channel
   = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('txun-storage') : undefined
-function notify(id: string, area: Area) {
+const generations = new Map<string, string>()
+function notify(id: string, area: Area, token: string) {
+  const key = JSON.stringify([id, area])
+  if (generations.get(key) === token) return
+  generations.set(key, token)
   for (const listener of listeners) {
     try {
       listener(id, area)
@@ -71,7 +77,7 @@ function notify(id: string, area: Area) {
     }
   }
 }
-if (channel) channel.onmessage = e => notify(e.data.id, e.data.area)
+if (channel) channel.onmessage = e => notify(e.data.id, e.data.area, e.data.token)
 
 /** 同一タブと別タブでの領域削除を購読し、解除関数を返す。 */
 export function onStorageClear(listener: (id: string, area: Area) => void) {
@@ -87,19 +93,35 @@ export function useAppStorage(appId: string, area: Area = 'data') {
   return storageArea(appId, area)
 }
 
+export async function reconcileReset(id: string, token: string) {
+  const generation = await run('readonly', store => request(store.get(JSON.stringify([id, 'data']))))
+  if (generation === token) notify(id, 'data', token)
+}
+
 /** Reserved for OS services, outside the app list. */
-export function storageArea(appId: string, area: Area) {
+export function storageArea(appId: string, area: Area, owner?: string) {
   const ns = JSON.stringify([appId, area])
   const prefix = ns + ':'
+  const guarded = !appId.startsWith('@system/')
+  const blockedAtCreation = guarded && resetting(appId)
+  const version = generations.get(ns)
+  function allowed() {
+    if (!guarded) return
+    if (owner ? resetToken(appId) !== owner : blockedAtCreation || resetting(appId) || generations.get(ns) !== version)
+      throw new DOMException('Storage reset', 'AbortError')
+  }
   const epoch = () => run('readonly', store => request(store.get(ns)))
   // Bind this handle to the generation at acquisition, including outstanding downloads.
   const initial = globalThis.indexedDB ? epoch() : undefined
   void initial?.catch(() => {})
   async function check(store: IDBObjectStore) {
+    allowed()
     if ((await request(store.get(ns))) !== (await initial)) throw new DOMException('Storage cleared', 'AbortError')
   }
   async function loadState<T>(key: string): Promise<T | null> {
-    return run('readonly', async store => (await request(store.get(prefix + 'r' + key)))?.value ?? null)
+    const result = await run('readonly', async store => (await request(store.get(prefix + 'r' + key)))?.value ?? null)
+    if (guarded && area === 'data') allowed()
+    return result
   }
   async function rows(kind: string) {
     const start = prefix + kind
@@ -111,7 +133,9 @@ export function storageArea(appId: string, area: Area) {
     })
   }
   async function entries<T>(startsWith = ''): Promise<[string, T][]> {
-    return (await rows('r')).filter(r => r.key.startsWith(startsWith)).map(r => [r.key, r.value as T])
+    const records = await rows('r')
+    if (guarded && area === 'data') allowed()
+    return records.filter(r => r.key.startsWith(startsWith)).map(r => [r.key, r.value as T])
   }
   async function transaction(changes: Change[]) {
     const prepared = changes.map(({ key, value }) => {
@@ -147,6 +171,7 @@ export function storageArea(appId: string, area: Area) {
     const row = await run('readonly', store => request(store.get(prefix + 'b' + key)))
     if (!row) return null
     const file = await (await (await directory()).getFileHandle(row.value)).getFile()
+    if (guarded && area === 'data') allowed()
     return { file, metadata: row.metadata, accessed: row.accessed }
   }
   async function readBlob(key: string) {
@@ -204,6 +229,8 @@ export function storageArea(appId: string, area: Area) {
   }
   async function clear() {
     await storageLock(ns, async () => {
+      allowed()
+      const token = owner ?? crypto.randomUUID()
       if (typeof globalThis.navigator?.storage?.getDirectory === 'function') {
         await (await root()).removeEntry(await hash(ns), { recursive: true }).catch((e) => {
           if (e.name !== 'NotFoundError') throw e
@@ -212,10 +239,10 @@ export function storageArea(appId: string, area: Area) {
       await run('readwrite', async (store) => {
         if (globalThis.IDBKeyRange) store.delete(IDBKeyRange.bound(prefix, ns + ';', false, true))
         else for (const key of await request(store.getAllKeys())) if (String(key).startsWith(prefix)) store.delete(key)
-        store.put(crypto.randomUUID(), ns)
+        store.put(token, ns)
       })
-      channel?.postMessage({ id: appId, area })
-      notify(appId, area)
+      notify(appId, area, token)
+      channel?.postMessage({ id: appId, area, token })
     })
   }
   return {

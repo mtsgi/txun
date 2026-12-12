@@ -38,3 +38,5 @@ MIT
 Apps contains app details, defaults, guarded data deletion and storage accounting. Measure drive usage on demand. Shared thumbnail storage has a separate limit.
 
 [更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)
+
+Data deletion requires Web Locks, BroadcastChannel and localStorage. The per-app gate also blocks launches in new tabs. If the owner exits, the next lock holder checks the committed generation before reopening the app. Clearing Gallery cache preserves classifications.

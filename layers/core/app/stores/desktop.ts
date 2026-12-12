@@ -1,4 +1,4 @@
-import { blockedApps } from '../utils/app-reset'
+import { resetting } from '../utils/reset-gate'
 import { defineStore } from 'pinia'
 import type { IntentRule } from '../utils/intent'
 import { windowCloseCoordinator } from '../utils/window-close'
@@ -278,7 +278,7 @@ export const useDesktopStore = defineStore('desktop', {
      * @returns 生成したウィンドウの ID
      */
     openWindow(app: AppMeta, options?: Partial<WindowState>, forceNew = false): string {
-      if (blockedApps.has(app.id)) throw new Error('App data reset in progress')
+      if (resetting(app.id)) throw new Error('App data reset in progress')
       if (!forceNew && app.multiInstance === false) {
         const existing = this.windows.find(
           w => w.appId === app.id && w.virtualDesktopId === this.activeVirtualDesktopId

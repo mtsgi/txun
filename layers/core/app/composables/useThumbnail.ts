@@ -1,7 +1,9 @@
 import { ref, readonly } from 'vue'
 import type { FileSystemEntry, FileSystemChange } from '../utils/filesystem-types'
 import { normalizeFsPath } from '../utils/filesystem-path'
-import { encode, resize, type Preview } from '../utils/thumbnail-image'
+import { budget } from '../utils/media-budget'
+import { frame } from '../utils/thumbnail-video'
+import { decodeLimit, decodeCost, imageHeader, resize, type Preview } from '../utils/thumbnail-image'
 import { thumbnailCache, thumbnailId, thumbnailLimit } from '../utils/thumbnail-cache'
 import { affectsFileRef } from './useFileBrowser'
 import { onStorageClear } from './useAppStorage'
@@ -19,56 +21,53 @@ export function thumbnailKey(entry: FileSystemEntry) {
   return JSON.stringify([entry.mountId, normalizeFsPath(entry.path), entry.size, entry.lastModified, '256-webp-v2'])
 }
 
-async function frame(file: File, signal: AbortSignal) {
-  const video = document.createElement('video')
-  video.muted = true
-  video.playsInline = true
-  const url = URL.createObjectURL(file)
-  try {
-    await new Promise<void>((resolve, reject) => {
-      video.onerror = () => reject(new Error('Unsupported video'))
-      video.onloadeddata = () => {
-        if (!Number.isFinite(video.duration) || video.duration <= 0) return resolve()
-        video.onseeked = () => resolve()
-        video.currentTime = Math.min(1, video.duration / 3)
-      }
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      video.src = url
-    })
-    return {
-      ...(await encode(video, video.videoWidth, video.videoHeight)),
-      duration: Number.isFinite(video.duration) ? video.duration : undefined
-    }
-  } finally {
-    video.onloadeddata = video.onseeked = video.onerror = null
-    video.pause()
-    video.removeAttribute('src')
-    video.load()
-    URL.revokeObjectURL(url)
-  }
+const decode = budget(decodeLimit)
+const idle: Worker[] = []
+const decoding = new Set<() => void>()
+let release: ReturnType<typeof setTimeout>
+function releaseWorkers() {
+  clearTimeout(release)
+  for (const stop of decoding) stop()
+  idle.splice(0).forEach(w => w.terminate())
 }
 
-const idle: Worker[] = []
-let release: ReturnType<typeof setTimeout>
 async function image(file: File, signal: AbortSignal) {
-  if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return resize(file)
-  const worker = idle.pop() ?? new Worker(new URL('../utils/thumbnail.worker.ts', import.meta.url), { type: 'module' })
-  try {
-    const result = await new Promise<Preview>((resolve, reject) => {
-      worker.onmessage = e => (e.data ? resolve(e.data) : reject(new Error('Invalid image')))
-      worker.onerror = () => reject(new Error('Worker failed'))
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      worker.postMessage(file)
-    })
-    worker.onmessage = worker.onerror = null
-    idle.push(worker)
-    clearTimeout(release)
-    release = setTimeout(() => idle.splice(0).forEach(w => w.terminate()), 10000)
-    return result
-  } catch (error) {
-    worker.terminate()
-    throw error
-  }
+  const worker = typeof Worker === 'function' && typeof OffscreenCanvas === 'function'
+  const { width, height } = await imageHeader(file)
+  // A slot can outlive its UI request. Charge at least one third of the
+  // budget so at most three decoders can be running, even during fast scroll.
+  const cost = Math.max(Math.floor(decodeLimit / 3), decodeCost(file.size, width, height, worker))
+  return decode(cost, signal, async () => {
+    if (!worker) return resize(file, width, height, signal)
+    const w = idle.pop() ?? new Worker(new URL('../utils/thumbnail.worker.ts', import.meta.url), { type: 'module' })
+    let stop: () => void
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let reuse = false
+    try {
+      const result = await new Promise<Preview>((resolve, reject) => {
+        // Dropping a consumer cannot cancel a native decode already in flight.
+        // Drain it before returning the reservation. On hide or a stuck worker,
+        // terminate the worker instead of waiting indefinitely.
+        stop = () => reject(new DOMException('Decode interrupted', 'AbortError'))
+        decoding.add(stop)
+        timer = setTimeout(stop, 12000)
+        w.onmessage = e => (e.data ? resolve(e.data) : reject(new Error('Invalid image')))
+        w.onerror = () => reject(new Error('Worker failed'))
+        w.postMessage({ file, width, height })
+      })
+      reuse = !signal.aborted && !document.hidden
+      return result
+    } finally {
+      clearTimeout(timer)
+      decoding.delete(stop!)
+      w.onmessage = w.onerror = null
+      if (reuse) {
+        idle.push(w)
+        clearTimeout(release)
+        release = setTimeout(() => idle.splice(0).forEach(worker => worker.terminate()), 10000)
+      } else w.terminate()
+    }
+  })
 }
 
 type Job = {
@@ -167,6 +166,10 @@ onStorageClear((id) => {
 if (typeof document !== 'undefined')
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) pump()
+    else {
+      invalidate()
+      releaseWorkers()
+    }
   })
 
 /** 表示要求を共通キューで制限する。Blob の URL は呼び出し元が解放する。 */
@@ -216,6 +219,7 @@ export function useThumbnail() {
   async function clear() {
     clearing = true
     invalidate()
+    releaseWorkers()
     try {
       await thumbnailCache().clear()
     } finally {

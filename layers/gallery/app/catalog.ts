@@ -13,8 +13,11 @@ export interface Media extends FileSystemEntry {
   taken?: number
   orientation?: number
   missing?: boolean
+  unavailable?: boolean
+  dimensionsFailed?: boolean
+  capture?: 'done' | 'failed'
 }
-export type Labels = { favorite?: boolean, tags?: string[], albums?: string[] }
+export type Labels = { type?: Media['type'], favorite?: boolean, tags?: string[], albums?: string[] }
 export interface Library {
   roots: FileRef[]
   albums: string[]
@@ -30,6 +33,43 @@ export function media(entry: FileSystemEntry): Media | undefined {
   const type = thumbnailKind(entry)
   return type ? { ...entry, type, key: fileRefKey(entry) } : undefined
 }
+// A label record's key already contains the complete normalized FileRef.
+// Only the media kind needs to survive a rename to an unknown extension.
+export function classified(key: string, labels: Labels): Media | undefined {
+  if (!labels.favorite && !labels.tags?.length && !labels.albums?.length) return
+  const [mountId, path] = JSON.parse(key)
+  const entry = { mountId, path, name: basenameFsPath(path), kind: 'file' as const }
+  const type = labels.type ?? thumbnailKind(entry)
+  if (type) return { ...entry, type, key, unavailable: true }
+}
+
+export function relink(lib: Library, source: string, replacement: Media) {
+  const old = lib.labels[source]
+  if (!old || source === replacement.key) return
+  const target = lib.labels[replacement.key]
+  lib.labels[replacement.key] = {
+    type: replacement.type,
+    favorite: old.favorite || target?.favorite,
+    tags: [...new Set([...(target?.tags ?? []), ...(old.tags ?? [])])],
+    albums: [...new Set([...(target?.albums ?? []), ...(old.albums ?? [])])]
+  }
+  Reflect.deleteProperty(lib.labels, source)
+}
+
+export function references(lib: Library) {
+  const refs = new Map<string, Media>()
+  for (const [key, labels] of Object.entries(lib.labels)) {
+    const item = classified(key, labels)
+    if (item) refs.set(key, item)
+  }
+  return refs
+}
+
+export function unavailable(item: Media, error: unknown): Media {
+  const missing = (error as { code?: string })?.code === 'NOT_FOUND'
+  return { ...item, missing, unavailable: !missing }
+}
+
 export function follow(library: Library, change: FileSystemChange) {
   if (!('source' in change) && change.kind !== 'delete') return
   const source = 'source' in change ? change.source : change.target
@@ -65,13 +105,15 @@ export async function readLibrary(data: ReturnType<typeof useAppStorage>) {
   return lib
 }
 
-export function updateLibrary(defaults: Library | undefined, edit: (lib: Library) => void) {
-  const data = useAppStorage('gallery')
+export function updateLibrary(defaults: Library | undefined, edit: (lib: Library) => void, data = useAppStorage('gallery')) {
   return storageLock('gallery:library', async () => {
     const lib = (await readLibrary(data)) ?? defaults
     if (!lib) return
     const original = new Map(Object.entries(lib.labels).map(([key, v]) => [key, JSON.stringify(v)]))
     edit(lib)
+    for (const [key, label] of Object.entries(lib.labels)) {
+      if (!label.favorite && !label.tags?.length && !label.albums?.length) Reflect.deleteProperty(lib.labels, key)
+    }
     const changes = Array.from(new Set([...original.keys(), ...Object.keys(lib.labels)]))
       .filter(key => JSON.stringify(lib.labels[key]) !== original.get(key))
       .map(key => ({ key: 'label:' + key, value: lib.labels[key] }))

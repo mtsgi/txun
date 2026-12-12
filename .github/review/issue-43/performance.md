@@ -74,3 +74,65 @@ foreground returned the baseline interval to about 16.7 ms. The results
 above are for a single focused tab. Background tabs and resource pressure
 can change timings. Measurements and JPEGs were taken during implementation
 and do not represent every browser or storage device.
+
+## PR 49 review rerun
+
+Compared the production build at `acad456` with the review fixes using the
+same headless Chromium 156, two vCPUs, fixtures, viewport, CSS pixel steps
+and GC procedure described above. Each build had its own new profile with
+10,000 files. The cold session included a reload and scroll while checking
+the index. The next foreground session measured warm launch, waited for the
+recheck to settle before scrolling, then repeated launch and close three
+times. The last session used a 390 × 844 CSS viewport on the same machine.
+This is a paired observation, not a statistical estimate of a speedup.
+The final reserved-ID and busy-writer checks only affect Settings deletion.
+
+| Measurement | Review base | Revised |
+| --- | ---: | ---: |
+| Cold first tile / complete index | 511 ms / 5.93 s | 470 ms / 5.96 s |
+| First reload inside cold session | 347 ms | 383 ms |
+| Warm launch | 422 ms | 295 ms |
+| Search during recheck / settled | 79 / 78 ms | 74 / 70 ms |
+| Ordinary / fast scroll, settled | 59.02 / 59.50 fps | 59.50 / 59.02 fps |
+| Ordinary / fast during initial reload | 56.25 / 56.69 fps | 52.56 / 56.25 fps |
+| Settled JS heap / after scrolling | 14.44 / 17.08 MiB | 14.40 / 16.19 MiB |
+| Closed / after three further closes | 15.88 / 16.01 MiB | 11.92 / 12.14 MiB |
+| Warm through scroll, image / video starts | 60 / 1 | 58 / 2 |
+| Full warm session, image / video starts | 86 / 4 | 76 / 4 |
+| Full warm session, URLs created / revoked | 182 / 182 | 198 / 198 |
+| CPU 4× launch / search / scroll | 617 ms / 124 ms / 23.53 fps | 512 ms / 133 ms / 30.77 fps |
+| Narrow launch / search | 340 ms / 64 ms | 305 ms / 76 ms |
+| Narrow ordinary / fast | 60.00 / 60.01 fps | 59.51 / 60.00 fps |
+| Narrow heap after scrolling / closed | 15.84 / 15.31 MiB | 15.77 / 11.37 MiB |
+| Narrow image / video starts | 14 / 1 | 9 / 1 |
+
+Count image starts at the call to Worker.postMessage and video starts at
+URL.createObjectURL for video files. The measured scenario does not open
+the viewer or request a full metadata pass. These counts include cancellations,
+exclude cache hits and can vary with scroll timing. Object URL totals include
+cached previews. The revised warm grid rendered 25–35 tiles and the narrow
+grid 10–14. No URL remained outstanding at the end of either warm run.
+
+The 60 fps goal is still missed. The ordinary scroll p95 was 16.7 ms in
+both settled runs. During the initial reload it reached 33.4 ms with the
+recheck and first preview work competing for CPU time. Search in the
+narrow and throttled runs took longer but stayed below 200 ms. Explicit
+metadata queries report partial progress and are outside these indexed
+search timings. A decode reservation estimates memory pressure. Browser
+native and GPU memory cannot be inferred from the JS heap comparison.
+
+### Other review checks
+
+Run `python scripts/check-gallery.py http://localhost:3000` against the
+production server with Playwright, Chromium, Pillow and ffmpeg installed.
+The script creates an isolated browser context. It holds a close guard in
+a peer, starts a third tab, checks launch and write rejection, cancels,
+closes the owner mid-reset, and verifies recovery and a subsequent commit.
+It also exercises unseen EXIF and resolution searches, an interrupted
+scan, broken JPEG, 24 MP and 48 MP JPEG, 4K WebM, shared browsing surfaces
+and relinking after an out-of-band move and cache clear.
+
+Nuxt tests simulate denial, absence and reconnection of a registered
+external drive. Unit tests cover cross-drive moves, merge on relink, OPFS
+failure, stale handles, budget rejection and a cancelled main-thread
+decode. Physical removable hardware and mobile GPU memory were not tested.

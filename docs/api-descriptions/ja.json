@@ -557,7 +557,7 @@
     "summary": "Core の隔離プレビュー用フレームの表示内容を生成します。"
   },
   "devices-storage.useAppStorage": {
-    "summary": "アプリIDと用途で分離した JSON レコードと OPFS バイナリを管理します。",
+    "summary": "アプリ・用途ごとに保存し、削除中や古い世代の書き込みを拒否します。",
     "params": {
       "appId": "登録済みアプリのID",
       "area": "data は利用者データ、cache は再生成可能な内容"
@@ -576,10 +576,10 @@
     }
   },
   "devices-storage.onStorageClear": {
-    "summary": "名前空間の削除通知を購読し解除関数を返します。"
+    "summary": "領域の消去を購読します。処理を中断し、実行時状態を初期化してください。戻り値は購読解除関数です。"
   },
   "devices-storage.useThumbnail": {
-    "summary": "表示中のメディアの縮小画像を共通キューに要求します。",
+    "summary": "同時実行数と推定デコードメモリを制限した共通キューでプレビューを生成します。",
     "members": {
       "request": "FileSystemEntry・AbortSignal・優先度から縮小 Blob とメタデータを取得。失敗時は undefined。",
       "limit": "容量上限を取得",

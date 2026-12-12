@@ -1,6 +1,6 @@
 import { registerDesktop, retireLegacy } from '../utils/app-reset'
 
-export default defineNuxtPlugin((app) => {
+export default defineNuxtPlugin(async (app) => {
   useThumbnail()
   const desktop = useDesktopStore()
   const dialog = useWindowDialog()
@@ -23,8 +23,8 @@ export default defineNuxtPlugin((app) => {
     }
     if (id === 'camera') camera.clearPhotos()
   })
+  await registerDesktop(desktop).catch(console.error)
   app.hook('app:mounted', () => {
-    registerDesktop(desktop)
     if (!globalThis.indexedDB) return
     void retireLegacy(base, () => dialog.alert({
       title: 'TxunOS • Storage upgrade',

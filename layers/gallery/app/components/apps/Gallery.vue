@@ -3,11 +3,12 @@ import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
 import { dirnameFsPath, joinFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
 import { fileRefKey } from '#layers/txunos-core/app/composables/useFileBrowser'
 import { formatFileSize } from '#layers/txunos-core/app/utils/file-browser'
+import { matchesMetadata } from '../../metadata'
 import { useLibrary } from '../../library'
-import { layout, media, type Media, type Labels } from '../../catalog'
+import { layout, relink, media, type Media, type Labels } from '../../catalog'
 
 const { windowId } = defineProps<{ windowId: string }>()
-const { items, library, direct, active, ready, scan, busy, error, edit, metadata, fs, report } = useLibrary(windowId)
+const { items, library, direct, active, ready, scan, busy, error, edit, metadata, analyze, fs, report } = useLibrary(windowId)
 const { t } = useI18n()
 const msg = (key: string) => t('apps.gallery.' + key)
 const dialog = useWindowDialog(windowId)
@@ -34,7 +35,7 @@ const album = ref('')
 const tag = ref('')
 const type = ref('')
 const favorite = ref(false)
-const sort = ref('taken')
+const sort = ref('indexed')
 const reverse = ref(false)
 const drive = ref('')
 const from = ref('')
@@ -55,7 +56,7 @@ watch(items, () => {
     if (updated) current.value = updated
   }
 })
-const result = computed(() => {
+const filtered = computed(() => {
   const text = search.value.trim().toLowerCase()
   const ext = format.value.trim().toLowerCase()
   const start = Date.parse(from.value + 'T00:00:00')
@@ -70,24 +71,34 @@ const result = computed(() => {
     keyword = tag.value,
     collection = album.value
   const allLabels = library.value.labels
-  const list = items.value.filter((item) => {
-    const when = byCapture ? stamp(item) : item.lastModified || 0
-    if (when < start || when > end || (kind && item.type !== kind) || (mount && item.mountId !== mount)) return false
-    if ((item.size ?? 0) < min || (max && (item.size ?? 0) > max) || (item.width ?? 0) * (item.height ?? 0) < resolution)
-      return false
-    if (ext && !item.name.toLowerCase().endsWith('.' + ext)) return false
-    if (!starred && !keyword && !collection && !text) return true
-    const l = allLabels[item.key]
-    return (
-      (!starred || l?.favorite)
-      && (!keyword || l?.tags?.includes(keyword))
-      && (!collection || l?.albums?.includes(collection))
-      && (!text
-        || item.path.toLowerCase().includes(text)
-        || (l && [...(l.tags ?? []), ...(l.albums ?? [])].some(name => name.toLowerCase().includes(text))))
-    )
-  })
   const by = sort.value
+  const needsDate = byCapture && !!(from.value || until.value)
+  const pending: Media[] = []
+  let failed = 0
+  const list = items.value.filter((item) => {
+    if ((kind && item.type !== kind) || (mount && item.mountId !== mount)) return false
+    if ((item.size ?? 0) < min || (max && (item.size ?? 0) > max)) return false
+    if (ext && !item.name.toLowerCase().endsWith('.' + ext)) return false
+    if (starred || keyword || collection || text) {
+      const l = allLabels[item.key]
+      if ((starred && !l?.favorite) || (keyword && !l?.tags?.includes(keyword)) || (collection && !l?.albums?.includes(collection))) return false
+      if (text && !item.path.toLowerCase().includes(text)
+        && !(l && [...(l.tags ?? []), ...(l.albums ?? [])].some(name => name.toLowerCase().includes(text)))) return false
+    }
+    const modified = item.lastModified || 0
+    if (!byCapture && (modified < start || modified > end)) return false
+    if (resolution <= 0 && !needsDate && by !== 'taken') return true
+    const state = matchesMetadata(item, resolution, needsDate || by === 'taken', byCapture ? start : NaN, byCapture ? end : NaN)
+    if (state === 'pending') {
+      pending.push(item)
+      return !needsDate && resolution <= 0
+    }
+    if (state === 'failed') {
+      failed++
+      return !needsDate && (!resolution || (!!item.width && !!item.height && item.width * item.height >= resolution))
+    }
+    return state === 'match'
+  })
   list.sort((a, b) =>
     by === 'name'
       ? a.name.localeCompare(b.name)
@@ -97,7 +108,37 @@ const result = computed(() => {
           ? (b.lastModified ?? 0) - (a.lastModified ?? 0)
           : stamp(b) - stamp(a)
   )
-  return reverse.value ? list.reverse() : list
+  return { list: reverse.value ? list.reverse() : list, pending, failed }
+})
+const result = computed(() => filtered.value.list)
+const criteria = [search, sort, reverse, type, album, tag, favorite, direct, from, until, drive, format, minimum, maximum, pixels, dateField]
+let analysis: AbortController | undefined
+function cancelAnalysis() {
+  analysis?.abort()
+  analysis = undefined
+}
+function resumeAnalysis() {
+  if (analysis || !active.value || !filtered.value.pending.length || query.value !== search.value) return
+  const task = new AbortController()
+  analysis = task
+  const batch = filtered.value.pending
+  void analyze(batch, task.signal).catch((e) => {
+    if (!task.signal.aborted) report(e)
+  }).finally(() => {
+    if (task.signal.aborted) return
+    analysis = undefined
+    // A scan may have published new candidates during this pass.
+    if (batch !== filtered.value.pending) resumeAnalysis()
+  })
+}
+watch([...criteria, query, active, () => library.value.roots], cancelAnalysis, { flush: 'sync' })
+watch([filtered, active, query], resumeAnalysis)
+const stopAnalysis = onStorageClear((id, area) => {
+  if (id === 'gallery' && area === 'cache') cancelAnalysis()
+})
+onScopeDispose(() => {
+  stopAnalysis()
+  cancelAnalysis()
 })
 watch(query, (v, _, clean) => {
   const id = setTimeout(() => {
@@ -132,7 +173,7 @@ function start() {
   selected.value.clear()
 }
 watch(
-  [search, sort, reverse, type, album, tag, favorite, direct, from, until, drive, format, minimum, maximum, pixels],
+  criteria,
   start
 )
 watch([grid, result], ([next, list], [prev, old]) => {
@@ -211,9 +252,13 @@ const targets = computed(() =>
   current.value ? [current.value] : selected.value.size ? result.value.filter(i => selected.value.has(i.key)) : []
 )
 function classify(fn: (l: Labels) => void) {
-  const keys = targets.value.map(item => item.key)
+  const entries = targets.value.slice()
   void edit((lib) => {
-    for (const key of keys) fn((lib.labels[key] ??= {}))
+    for (const { key, type } of entries) {
+      const label = (lib.labels[key] ??= {})
+      label.type = type
+      fn(label)
+    }
   })
 }
 async function tagItems() {
@@ -259,10 +304,7 @@ async function operate(action: string) {
       if (!ref) return
       const replacement = media(await fs.stat(ref))
       if (!replacement) throw new Error(msg('missing'))
-      await edit((lib) => {
-        lib.labels[replacement.key] = lib.labels[first.key] ?? {}
-        Reflect.deleteProperty(lib.labels, first.key)
-      })
+      if (!(await edit(lib => relink(lib, first.key, replacement)))) return
       current.value = undefined
       direct.value = { mountId: ref.mountId, path: dirnameFsPath(ref.path) }
       scan()
@@ -347,10 +389,10 @@ function close() {
   play.value = false
   details.value = false
 }
-watch([() => current.value?.key, active], async ([, visible], _, clean) => {
+watch([() => current.value?.key, active, () => current.value?.unavailable, () => current.value?.missing], async ([, visible], _, clean) => {
   const item = current.value
   fit()
-  if (!item || !visible) {
+  if (!item || !visible || item.unavailable || item.missing) {
     play.value = false
     return
   }
@@ -567,7 +609,7 @@ useAppIntent(
       <label>{{ msg('sort') }}
         <select v-model="sort">
           <option
-            v-for="key in ['taken', 'modified', 'nameSort', 'size']"
+            v-for="key in ['indexed', 'taken', 'modified', 'nameSort', 'size']"
             :key="key"
             :value="key === 'nameSort' ? 'name' : key"
           >
@@ -676,7 +718,7 @@ useAppIntent(
           v-if="!result.length"
           class="empty"
         >
-          <UIcon name="i-lucide-images" />{{ msg(busy ? 'scan' : 'empty')
+          <UIcon name="i-lucide-images" />{{ msg(filtered.pending.length ? 'analyzing' : busy ? 'scan' : 'empty')
           }}<button @click="folder(true)">
             {{ msg('register') }}
           </button>
@@ -705,12 +747,12 @@ useAppIntent(
               >
                 <MediaThumbnail
                   :entry="item"
-                  :enabled="!!active && !item.missing"
+                  :enabled="!!active && !item.missing && !item.unavailable"
                   @metadata="metadata(item, $event)"
                 >
                   <UIcon :name="item.type === 'image' ? 'i-lucide-image' : 'i-lucide-film'" />
                 </MediaThumbnail>
-                <b v-if="labels(item).favorite">★</b><b v-if="item.missing">{{ msg('missing') }}</b>
+                <b v-if="labels(item).favorite">★</b><b v-if="item.missing || item.unavailable">{{ msg(item.missing ? 'missing' : 'offline') }}</b>
                 <small>{{ item.name }}</small>
               </button>
             </div>
@@ -720,6 +762,11 @@ useAppIntent(
     </div>
     <footer>
       {{ direct ? folderName(direct) : msg('all') }} · {{ result.length.toLocaleString() }}
+      <span
+        v-if="filtered.pending.length"
+        role="status"
+      >{{ msg('analyzing') }} · {{ filtered.pending.length }}</span>
+      <span v-if="filtered.failed">{{ msg('failed') }} · {{ filtered.failed }}</span>
       <span v-if="busy">{{ msg('scan') }}…</span>
     </footer>
     <div

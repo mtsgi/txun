@@ -47,7 +47,11 @@
       "permanent": "Permanently delete from the drive? This cannot be undone.",
       "overwrite": "Replace file?",
       "export": "Download",
-      "open": "Open with"
+      "open": "Open with",
+      "offline": "Unavailable",
+      "analyzing": "Reading metadata",
+      "failed": "Analysis failed",
+      "indexed": "Captured (indexed)"
     }
   }
 }
