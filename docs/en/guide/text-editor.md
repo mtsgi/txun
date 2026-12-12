@@ -30,7 +30,7 @@ Choose UTF-8 with or without BOM, UTF-16 LE/BE or Shift_JIS (Windows-31J) in the
 <a id="recovery"></a>
 ## Recovery and large files
 
-Recovery data lives separately from files in IndexedDB. On normal launch, choose Restore Session or Start Fresh. Skipped sessions remain available from File → Restore Session. Browser tabs, including duplicate tabs, keep separate checkpoints. Recovery after a crash uses the last completed checkpoint. An explicit discard removes the draft. The editor reports when storage cannot save a backup.
+Recovery data lives separately from files in IndexedDB. On normal launch, choose Restore Session or Start Fresh. Skipped sessions remain available from File → Restore Session. Browser tabs, including duplicate tabs, keep separate checkpoints. Each view’s horizontal and vertical scroll positions are checkpointed even when you only scroll. Recovery after a crash uses the last completed checkpoint. An explicit discard removes the draft. The editor reports when storage cannot save a backup.
 
 Large files or unusually long lines limit completion, highlighting and previews. Very large files ask for confirmation. The editor shows progress and a cancel action while reading.
 
@@ -39,6 +39,6 @@ Editing extensions are limited at **1 MiB** or **100,000 characters on one line*
 <a id="preview"></a>
 ## Preview and offline use
 
-Markdown and HTML have split and preview-only modes. Narrow windows switch between editor and preview. Markdown supports GFM tables, tasks, strikethrough, highlighted code and alerts. Relative images come from the same drive and links use Intent. HTML uses an isolated frame. To run inline JavaScript, enable it and use Refresh Preview for each snapshot. External requests, storage and access to the parent are blocked. Open Saved File In sends a saved file to an available compatible app.
+Markdown and HTML have split and preview-only modes. Narrow windows switch between editor and preview. Markdown supports GFM tables, tasks, strikethrough, highlighted code and alerts. Relative images come from the same drive. Section links scroll within the preview. File and URL links use Intent, including custom URLs such as Developer Docs links. The editor displays a notice when no app can open a URL. HTML uses an isolated frame. To run inline JavaScript, enable it and use Refresh Preview for each snapshot. External requests, storage and access to the parent are blocked. Open Saved File In sends a saved file to an available compatible app.
 
 Offline use depends on the TxunOS service-worker cache. Open the editor, language mode and preview online before using those modules offline.

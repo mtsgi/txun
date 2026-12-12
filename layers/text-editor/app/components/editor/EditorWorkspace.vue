@@ -42,6 +42,7 @@ let loadingMarkdown = false
 const root = ref<HTMLElement>()
 const host = ref<HTMLElement>()
 const editor = shallowRef<ReturnType<typeof mountEditor>>()
+editorWindow.captureView = () => editor.value?.capture()
 const width = ref(700)
 const position = reactive({ line: 1, column: 1 })
 const recoveryOffer = ref(false)

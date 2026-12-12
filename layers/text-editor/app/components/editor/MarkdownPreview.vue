@@ -9,6 +9,7 @@ import { dirnameFsPath, normalizeFsPath } from '#layers/txunos-core/app/utils/fi
 import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
 import { fenceLanguage } from '../../editor/formats'
 import { loadLanguage } from '../../editor/languages'
+import { markdownLinkKind } from '../../editor/markdown-links'
 
 const alerts = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'])
 const imageTypes = new Map([
@@ -27,6 +28,7 @@ export default defineComponent({
     const { t } = useI18n()
     const filesystem = useFileSystem()
     const { dispatchIntent } = useIntent(props.windowId)
+    const { notify } = useDesktopNotification()
     const articles = shallowRef<Token[]>([])
     const frontmatter = shallowRef('')
     const languages = shallowReactive(new Map<string, LanguageSupport>())
@@ -87,18 +89,22 @@ export default defineComponent({
       clearImages()
     })
 
-    function open(href: string) {
+    async function open(href: string) {
       if (href.startsWith('#')) {
         const name = href.slice(1)
         if (/^[\w-]+$/.test(name)) preview.value?.querySelector('[id="md-' + name + '"]')?.scrollIntoView({ block: 'nearest' })
         return
       }
-      if (/^(https?:\/\/|mailto:)/i.test(href)) {
-        void dispatchIntent({ action: 'open', items: [{ kind: 'url', url: href }] })
+      const kind = markdownLinkKind(href)
+      if (kind === 'blocked') return
+      if (kind === 'url') {
+        const result = await dispatchIntent({ action: 'open', items: [{ kind: 'url', url: href }] })
+        if (result.status === 'no-candidate') notify(t('core.desktop.intent.noCandidate'), { type: 'warning' })
+        if (result.status === 'failed') notify(t('core.desktop.intent.failed'), { type: 'error' })
         return
       }
       const file = relative(href)
-      if (file) void dispatchIntent({ action: 'open', items: [{ kind: 'file', ref: file }] })
+      if (file) await dispatchIntent({ action: 'open', items: [{ kind: 'file', ref: file }] })
     }
 
     function code(token: Tokens.Code) {
@@ -121,6 +127,10 @@ export default defineComponent({
     }
 
     function render(token: Token): VNodeChild {
+      if (token.type === 'html' || token.type === 'paragraph') {
+        const anchor = /^<a (?:id|name)="([a-z0-9-]+)"><\/a>\s*$/i.exec(token.raw)?.[1]
+        if (anchor) return h('span', { id: 'md-' + anchor })
+      }
       switch (token.type) {
         case 'space': return null
         case 'text': return token.tokens ? inline(token.tokens) : token.text
@@ -138,10 +148,7 @@ export default defineComponent({
           const url = images.get(token.href)
           return url ? h('img', { src: url, alt: token.text, title: token.title ?? undefined }) : h('span', { class: 'text-muted' }, token.text)
         }
-        case 'html': {
-          const id = /^<a (?:id|name)="([a-z0-9-]+)"><\/a>\s*$/i.exec(token.raw)?.[1]
-          return id ? h('span', { id: 'md-' + id }) : null
-        }
+        case 'html': return null
         case 'code': return code(token as Tokens.Code)
         case 'blockquote': {
           const note = /^\[!([A-Z]+)\][ \t]*(?:\n|$)/.exec(token.text)

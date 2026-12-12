@@ -76,6 +76,7 @@ export function mountEditor(host: HTMLElement, tab: Tab, initial: ViewConfig, ha
   let incoming: ChangeSet | undefined
   let version = 0
   let destroyed = false
+  let scrollRestored = false
   let lastLanguage: LanguageId | undefined
 
   function run(action: EditorAction): boolean {
@@ -192,8 +193,12 @@ export function mountEditor(host: HTMLElement, tab: Tab, initial: ViewConfig, ha
 
   function capture() {
     tab.view.selection = (incoming ? view.state.selection.map(incoming) : view.state.selection).toJSON()
-    tab.view.top = view.scrollDOM.scrollTop
-    tab.view.left = view.scrollDOM.scrollLeft
+    if (!scrollRestored || !view.scrollDOM.getClientRects().length) return
+    const { scrollTop, scrollLeft } = view.scrollDOM
+    if (scrollTop === tab.view.top && scrollLeft === tab.view.left) return
+    tab.view.top = scrollTop
+    tab.view.left = scrollLeft
+    handlers.change()
   }
 
   function scroll() {
@@ -202,6 +207,7 @@ export function mountEditor(host: HTMLElement, tab: Tab, initial: ViewConfig, ha
       write: ({ top, left }) => {
         view.scrollDOM.scrollTop = top
         view.scrollDOM.scrollLeft = left
+        scrollRestored = true
       }
     })
   }

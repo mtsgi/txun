@@ -13,6 +13,7 @@ import type { Tab } from './document'
 import { encodings, encodingLabels, encodeText, parseText, TextEncodingError } from './encoding'
 import type { DecodedText, Encoding } from './encoding'
 import { confirmFileBytes, editorFile } from './file-io'
+import { createFileOperations } from './file-operations'
 import { fileConditions } from './formats'
 import { createSessionStorage } from './session'
 import type { EditorSession, SessionWindow } from './session'
@@ -28,6 +29,7 @@ interface EditorWindow {
   message: string
   progress?: { bytes: number, total: number, cancel: () => void }
   cancelRead?: () => void
+  captureView?: () => void
 }
 
 type PendingRestore = { id: string, record: SessionWindow, documents: Map<string, EditorDocument> }
@@ -54,7 +56,7 @@ function createWorkspace() {
   const files = new Map<string, EditorDocument>()
   const listeners = new Map<Tab, () => void>()
   const writes = new Set<string>()
-  const destinations = new Set<string>()
+  const fileOperations = createFileOperations()
   const session = createSessionStorage()
   const drafts = shallowRef<EditorSession[]>([])
   const settings = reactive({ ...defaultSettings })
@@ -67,7 +69,7 @@ function createWorkspace() {
   let closeTail = Promise.resolve()
   let timer: ReturnType<typeof setTimeout> | undefined
   let scheduledAt = 0
-  let restoring = false
+  let restoreCaptures: Map<string, Awaited<ReturnType<typeof read>>> | undefined
 
   const ready = fs.restoreMounts()
   void loadState<{ settings: typeof defaultSettings, shortcuts: ShortcutOverrides }>('text-editor:preferences:v1').then((saved) => {
@@ -115,7 +117,7 @@ function createWorkspace() {
       listeners.delete(tab)
       forget(tab.document)
     }
-    if (!restoring) schedule()
+    schedule()
   }
 
   function addTab(window: EditorWindow, document: EditorDocument): Tab {
@@ -145,6 +147,7 @@ function createWorkspace() {
 
   function forget(document: EditorDocument) {
     if (!document.file || [...windows.values()].some(window => window.tabs.some(tab => tab.document === document))) return
+    if ([...pendingRestore.values()].some(restore => restore.documents.has(document.id))) return
     const key = fileRefKey(document.file)
     if (files.get(key) === document) files.delete(key)
   }
@@ -197,36 +200,48 @@ function createWorkspace() {
     }
   }
 
+  async function withOpenFiles<T>(keys: readonly string[], operation: () => T | Promise<T>): Promise<T> {
+    while (true) {
+      const result = await fileOperations.run<{ closed: Promise<void> } | { value: T }>(keys, async () => {
+        // A close guard may need to save while this request is waiting for it.
+        if (keys.some(key => files.get(key)?.locked)) return { closed: closeTail }
+        return { value: await operation() }
+      })
+      if ('value' in result) return result.value
+      await result.closed
+    }
+  }
+
   async function open(window: EditorWindow, file: FileRef, signal?: AbortSignal) {
     const ref = { ...file, path: normalizeFsPath(file.path) }
     const key = fileRefKey(ref)
     window.message = ''
     try {
       await ready
-      // Wait only while a final close transaction owns this document.
-      if (files.get(key)?.locked) await closeTail
-      signal?.throwIfAborted()
-      let document = files.get(key)
-      if (!document) {
-        const result = await read(window, ref, { signal, confirm: true })
-        if (!result || signal?.aborted || !windows.has(window.id)) return
-        if (files.get(key)?.locked) await closeTail
-        document = files.get(key)
+      await withOpenFiles([key], async () => {
+        signal?.throwIfAborted()
+        if (windows.get(window.id) !== window) return
+        let document = files.get(key)
         if (!document) {
-          document = new EditorDocument(crypto.randomUUID(), basenameFsPath(ref.path), result.decoded)
-          document.file = ref
-          document.version = result.version
-          document.size = result.version.size
-          files.set(key, document)
+          const result = await read(window, ref, { signal, confirm: true })
+          if (!result || signal?.aborted || windows.get(window.id) !== window) return
+          document = files.get(key)
+          if (!document) {
+            document = new EditorDocument(crypto.randomUUID(), basenameFsPath(ref.path), result.decoded)
+            document.file = ref
+            document.version = result.version
+            document.size = result.version.size
+            files.set(key, document)
+          }
         }
-      }
-      const existing = window.tabs.find(tab => tab.document === document)
-      if (existing) {
-        window.active = existing.id
-        schedule()
-      } else {
-        addTab(window, document)
-      }
+        const existing = window.tabs.find(tab => tab.document === document)
+        if (existing) {
+          window.active = existing.id
+          schedule()
+        } else {
+          addTab(window, document)
+        }
+      })
     } catch (error) {
       if (!signal?.aborted && !(error instanceof DOMException && error.name === 'AbortError')) window.message = errorText(error)
     }
@@ -275,8 +290,6 @@ function createWorkspace() {
     const writeId = crypto.randomUUID()
     let target = document.file
     let expected = document.version
-    let destination: string | undefined
-    let other: EditorDocument | undefined
     document.saving = true
     window.message = ''
     try {
@@ -313,53 +326,62 @@ function createWorkspace() {
         expected = observed ?? undefined
         overwrite = observed !== null
       }
-      const key = fileRefKey(target)
-      if (destinations.has(key)) {
-        window.message = t('apps.textEditor.saving')
-        return false
-      }
-      const existing = files.get(key)
-      if (existing && existing !== document) {
-        if (existing.dirty || existing.saving || existing.locked) {
-          window.message = t('apps.textEditor.destinationDirty')
-          return false
+      const destination = { ...target, path: normalizeFsPath(target.path) }
+      const key = fileRefKey(destination)
+      return await fileOperations.run([key], async () => {
+        if (document.locked || windows.get(window.id) !== window || !window.tabs.includes(tab) || tab.document !== document) return false
+        let other: EditorDocument | undefined
+        const existing = files.get(key)
+        if (existing && existing !== document) {
+          if (existing.dirty || existing.saving || existing.locked) {
+            window.message = t('apps.textEditor.destinationDirty')
+            return false
+          }
+          other = existing
+          other.locked = true
         }
-        other = existing
-        other.locked = true
-      }
-      destination = key
-      destinations.add(key)
-      writes.add(writeId)
-      const output = encodeText(serializeText(contents), contents.encoding, contents.bom)
-      const written = await getFileVersion(new File([output], document.name))
-      await fs.writeFile(target, output, { expectedVersion: expected ?? null, overwrite, writeId })
-      const resulting = await inspect(target)
-      if (!resulting || resulting.digest !== written.digest || resulting.size !== written.size) {
-        document.conflict = { kind: 'changed' }
-        window.message = t('apps.textEditor.conflict')
-        return false
-      }
-      const name = basenameFsPath(target.path)
-      if (!other && (!document.file || fileRefKey(document.file) === key)) {
-        document.file = target
-        document.name = name
-        document.version = resulting
-        document.size = resulting.size
-        document.markSaved(snapshot)
-        document.conflict = undefined
-        files.set(key, document)
-      } else {
-        const saved = other ?? new EditorDocument(crypto.randomUUID(), name, contents)
-        saved.adopt(document.state, snapshot, resulting)
-        saved.file = target
-        saved.name = name
-        tab.document = saved
-        trackView(tab)
-        files.set(key, saved)
-        forget(document)
-      }
-      schedule()
-      return true
+        writes.add(writeId)
+        try {
+          const output = encodeText(serializeText(contents), contents.encoding, contents.bom)
+          const written = await getFileVersion(new File([output], document.name))
+          restoreCaptures?.delete(key)
+          await fs.writeFile(destination, output, { expectedVersion: expected ?? null, overwrite, writeId })
+          const resulting = await inspect(destination)
+          if (!resulting || resulting.digest !== written.digest || resulting.size !== written.size) {
+            document.conflict = { kind: 'changed' }
+            window.message = t('apps.textEditor.conflict')
+            return false
+          }
+          const name = basenameFsPath(destination.path)
+          if (!other && (!document.file || fileRefKey(document.file) === key)) {
+            document.file = destination
+            document.name = name
+            document.version = resulting
+            document.size = resulting.size
+            document.markSaved(snapshot)
+            document.conflict = undefined
+            files.set(key, document)
+            forget(document)
+          } else {
+            const saved = other ?? new EditorDocument(crypto.randomUUID(), name, contents)
+            saved.adopt(document.state, snapshot, resulting)
+            saved.file = destination
+            saved.name = name
+            if (windows.get(window.id) === window && window.tabs.includes(tab)) {
+              tab.document = saved
+              trackView(tab)
+            }
+            files.set(key, saved)
+            forget(document)
+            forget(saved)
+          }
+          schedule()
+          return true
+        } finally {
+          if (other) other.locked = false
+          writes.delete(writeId)
+        }
+      })
     } catch (error) {
       if (mapFileSystemError(error).code === 'FILE_CHANGED') {
         if (target && document.file && fileRefKey(target) === fileRefKey(document.file)) document.conflict = { kind: 'changed' }
@@ -369,9 +391,6 @@ function createWorkspace() {
       }
       return false
     } finally {
-      if (other) other.locked = false
-      if (destination) destinations.delete(destination)
-      writes.delete(writeId)
       document.saving = false
     }
   }
@@ -408,6 +427,14 @@ function createWorkspace() {
     })
     checking.set(key, task)
   }
+
+  const unsubscribeWindows = desktop.$subscribe(() => {
+    for (const [id, restore] of pendingRestore) {
+      if (desktop.getWindowById(id)) continue
+      pendingRestore.delete(id)
+      for (const doc of restore.documents.values()) forget(doc)
+    }
+  }, { detached: true })
 
   const unsubscribe = fs.subscribe((change) => {
     if ('writeId' in change && change.writeId && writes.has(change.writeId)) return
@@ -492,7 +519,6 @@ function createWorkspace() {
   }
 
   function schedule() {
-    if (restoring) return
     if (timer) clearTimeout(timer)
     scheduledAt ||= Date.now()
     timer = setTimeout(() => {
@@ -501,9 +527,10 @@ function createWorkspace() {
   }
 
   function hidden() {
-    if (document.visibilityState === 'hidden' && timer) void checkpoint()
+    if (document.visibilityState === 'hidden') pagehide()
   }
   function pagehide() {
+    for (const window of windows.values()) window.captureView?.()
     if (timer) void checkpoint()
   }
   window.addEventListener('focus', focus)
@@ -511,6 +538,7 @@ function createWorkspace() {
   document.addEventListener('visibilitychange', hidden)
   useNuxtApp().vueApp.onUnmount(() => {
     unsubscribe()
+    unsubscribeWindows()
     session.release()
     window.removeEventListener('focus', focus)
     window.removeEventListener('pagehide', pagehide)
@@ -527,19 +555,20 @@ function createWorkspace() {
     return { previous, release }
   }
 
-  async function prepareClose(targets: () => [EditorWindow, Tab][], present?: (id: string) => void, isCurrent = () => true): Promise<false | WindowCloseApproval> {
+  async function prepareClose(targets: () => [EditorWindow, Tab][], context?: WindowCloseContext): Promise<false | WindowCloseApproval> {
     const pairs = targets()
     const affected = new Set(pairs.map(([, tab]) => tab))
     const documents = [...new Set(pairs.map(([, tab]) => tab.document))]
     const hasSurvivor = (doc: EditorDocument) => [...windows.values()].some(window =>
       window.tabs.some(tab => tab.document === doc && !affected.has(tab)))
+    || [...pendingRestore.values()].some(restore => restore.documents.has(doc.id) && !context?.windowIds.includes(restore.id))
     const decisions = new Map<EditorDocument, number>()
     for (const doc of documents) {
       if (hasSurvivor(doc) || !doc.dirty) continue
       const target = pairs.find(([, tab]) => tab.document === doc)
       if (!target) return false
       const [window, tab] = target
-      present?.(window.id)
+      context?.present(window.id)
       const revision = doc.revision
       const choice = await window.dialog.choose({
         title: t('apps.textEditor.unsaved'),
@@ -556,13 +585,14 @@ function createWorkspace() {
         decisions.set(doc, revision)
       }
     }
+    const locked = new Set<EditorDocument>()
     const validate = () => {
       const current = targets()
-      return isCurrent() && current.length === affected.size && current.every(([, tab]) => affected.has(tab) && (
+      return (context?.isCurrent() ?? true) && current.length === affected.size && current.every(([, tab]) => affected.has(tab)
+        && (!tab.document.locked || locked.has(tab.document)) && (
         hasSurvivor(tab.document) || (!tab.document.saving && (!tab.document.dirty || decisions.get(tab.document) === tab.document.revision))
       ))
     }
-    const locked = new Set<EditorDocument>()
     let staged = false
     return {
       validate,
@@ -595,7 +625,7 @@ function createWorkspace() {
       const approval = await prepareClose(() => context.windowIds.flatMap((id) => {
         const target = windows.get(id)
         return target ? target.tabs.map((tab): [EditorWindow, Tab] => [target, tab]) : []
-      }), context.present, context.isCurrent)
+      }), context)
       if (!approval) {
         release()
         return false
@@ -657,69 +687,91 @@ function createWorkspace() {
     if (active) window.active = active.id
   }
 
+  function restoreWindows(window: EditorWindow, source: EditorSession, captures: Map<string, Awaited<ReturnType<typeof read>>>) {
+    const documents = new Map<string, EditorDocument>()
+    for (const record of source.documents) {
+      const key = record.file && fileRefKey(record.file)
+      const existing = key ? files.get(key) : undefined
+      if (existing && !record.draft) {
+        documents.set(record.id, existing)
+        continue
+      }
+      const captured = key ? captures.get(key) : undefined
+      const decoded: DecodedText = record.draft ?? captured?.decoded ?? { ...parseText(''), encoding: 'utf8', bom: false }
+      const filename = existing ? record.name + ' (' + t('apps.textEditor.recovered') + ')' : record.name
+      const doc = new EditorDocument(crypto.randomUUID(), filename, decoded, !record.draft)
+      if (!existing && key && record.file) {
+        doc.file = { ...record.file, path: normalizeFsPath(record.file.path) }
+        doc.version = record.draft ? record.version : captured?.version
+        doc.size = captured?.version.size ?? 0
+        if (!captured || (record.draft && (!record.version || !sameFileVersion(record.version, captured.version)))) {
+          doc.conflict = { kind: captured ? 'changed' : 'unavailable' }
+        }
+        files.set(key, doc)
+      }
+      documents.set(record.id, doc)
+    }
+    const [first, ...remaining] = source.windows
+    if (first) {
+      const initial = window.tabs.length === 1 ? window.tabs[0] : undefined
+      if (initial && !initial.document.file && !initial.document.dirty && initial.document.state.doc.length === 0) {
+        window.tabs.splice(0, 1)
+        listeners.get(initial)?.()
+        listeners.delete(initial)
+      }
+      populate(window, first, documents)
+    }
+    const meta = desktop.apps.find(app => app.id === 'text-editor')
+    if (meta) {
+      for (const record of remaining) {
+        const bounds = record.bounds
+        const id = desktop.openWindow(meta, {
+          ...bounds,
+          virtualDesktopId: bounds && desktop.virtualDesktops.some(item => item.id === bounds.virtualDesktopId)
+            ? bounds.virtualDesktopId
+            : desktop.activeVirtualDesktopId,
+          args: { editorRestore: true }
+        })
+        const refs = new Map<string, EditorDocument>()
+        const tabs = record.tabs.flatMap((item) => {
+          const restoredDoc = documents.get(item.documentId)
+          if (!restoredDoc) return []
+          refs.set(restoredDoc.id, restoredDoc)
+          return [{ ...item, documentId: restoredDoc.id }]
+        })
+        pendingRestore.set(id, { id, documents: refs, record: { ...record, tabs } })
+      }
+    }
+    for (const doc of documents.values()) forget(doc)
+  }
+
   async function restore(window: EditorWindow, source: EditorSession) {
-    if (restoring) return false
-    restoring = true
+    if (restoreCaptures) return false
+    const captures = new Map<string, Awaited<ReturnType<typeof read>>>()
+    restoreCaptures = captures
     try {
       const didRestore = await session.claim(source, async (consume) => {
-        const documents = new Map<string, EditorDocument>()
-        for (const record of source.documents) {
-          const key = record.file && fileRefKey(record.file)
-          let existing = key ? files.get(key) : undefined
-          if (existing && !record.draft && !existing.locked) {
-            documents.set(record.id, existing)
-            continue
-          }
-          const captured = record.file
-            ? await read(window, record.file, { confirm: true }).catch(() => undefined)
-            : undefined
-          existing = key ? files.get(key) : undefined
-          if (existing && !record.draft && !existing.locked) {
-            documents.set(record.id, existing)
-            continue
-          }
-          const decoded: DecodedText = record.draft ?? captured?.decoded ?? { ...parseText(''), encoding: 'utf8', bom: false }
-          const filename = existing ? record.name + ' (' + t('apps.textEditor.recovered') + ')' : record.name
-          const doc = new EditorDocument(crypto.randomUUID(), filename, decoded, !record.draft)
-          if (!existing) {
-            doc.file = record.file
-            doc.version = record.draft ? record.version : captured?.version
-            doc.size = captured?.version.size ?? 0
-            if (record.file && (!captured || (record.draft && (!record.version || !sameFileVersion(record.version, captured.version))))) {
-              doc.conflict = { kind: captured ? 'changed' : 'unavailable' }
-            }
-            if (key) files.set(key, doc)
-          }
-          documents.set(record.id, doc)
+        await ready
+        const targets = new Map<string, FileRef>()
+        for (const { file } of source.documents) {
+          if (file) targets.set(fileRefKey(file), { ...file, path: normalizeFsPath(file.path) })
         }
-        const [first, ...remaining] = source.windows
-        if (first) {
-          const initial = window.tabs.length === 1 ? window.tabs[0] : undefined
-          if (initial && !initial.document.file && !initial.document.dirty && initial.document.state.doc.length === 0) {
-            window.tabs.splice(0, 1)
-            listeners.get(initial)?.()
-            listeners.delete(initial)
-          }
-          populate(window, first, documents)
-        }
-        const meta = desktop.apps.find(app => app.id === 'text-editor')
-        if (meta) {
-          for (const record of remaining) {
-            const bounds = record.bounds
-            const id = desktop.openWindow(meta, {
-              ...bounds,
-              virtualDesktopId: bounds && desktop.virtualDesktops.some(item => item.id === bounds.virtualDesktopId)
-                ? bounds.virtualDesktopId
-                : desktop.activeVirtualDesktopId,
-              args: { editorRestore: true }
-            })
-            pendingRestore.set(id, {
-              id,
-              documents: new Map([...documents.values()].map(doc => [doc.id, doc])),
-              record: { ...record, tabs: record.tabs.flatMap((item) => {
-                const restoredDoc = documents.get(item.documentId)
-                return restoredDoc ? [{ ...item, documentId: restoredDoc.id }] : []
-              }) }
+        const keys = [...targets.keys()]
+        while (true) {
+          const missing = await withOpenFiles(keys, () => {
+            if (windows.get(window.id) !== window) return
+            const unread = keys.filter(key => !files.has(key) && !captures.has(key))
+            if (unread.length) return unread
+            restoreWindows(window, source, captures)
+            return []
+          })
+          if (!missing) return false
+          if (!missing.length) break
+          for (const key of missing) {
+            await withOpenFiles([key], async () => {
+              if (!files.has(key) && windows.get(window.id) === window) {
+                captures.set(key, await read(window, targets.get(key)!, { confirm: true }).catch(() => undefined))
+              }
             })
           }
         }
@@ -731,7 +783,7 @@ function createWorkspace() {
       reportStorageFailure()
       return false
     } finally {
-      restoring = false
+      restoreCaptures = undefined
     }
   }
 

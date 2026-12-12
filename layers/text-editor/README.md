@@ -24,7 +24,7 @@ export default defineNuxtConfig({
 
 ## Editing, previews, and recovery
 
-CodeMirror and its languages and previews load on demand. Views of the same file share editing and history. Manual saves write files and separate IndexedDB checkpoints recover the workspace.
+CodeMirror and its languages and previews load on demand. Views of the same file share editing and history. Manual saves write files and separate IndexedDB checkpoints recover the workspace, including each view’s scroll position. Markdown URL links are opened by registered Intent handlers, including custom URL schemes.
 
 See the [English guide](../../docs/en/guide/text-editor.md) and [Japanese guide](../../docs/ja/guide/text-editor.md).
 
