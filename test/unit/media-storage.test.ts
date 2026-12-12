@@ -1,3 +1,5 @@
+import { MemoryDirectory, MemoryFile } from './memory-directory'
+import { thumbnailCache, thumbnailLimit } from '../../layers/core/app/utils/thumbnail-cache'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb'
 import { createPinia, setActivePinia } from 'pinia'
@@ -147,5 +149,74 @@ it('coalesces visible requests, caps both lanes and stops hidden work', async ()
   await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(4))
   ctrl.abort()
   await Promise.all(waiting)
-  expect(service.stats().waiting).toBe(0)
+  await vi.waitFor(() => expect(service.stats()).toEqual({ image: 0, video: 0, waiting: 0 }))
+})
+
+function installOpfs() {
+  const root = new MemoryDirectory('root')
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => root } })
+  return root
+}
+
+it('preserves the previous stream and removes the temporary file on quota failure', async () => {
+  const root = installOpfs()
+  const data = useAppStorage('developer-docs')
+  await data.writeStream('docs', new Blob(['old']).stream())
+  vi.spyOn(MemoryFile.prototype, 'createWritable').mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
+  await expect(data.writeStream('docs', new Blob(['new']).stream())).rejects.toMatchObject({ name: 'QuotaExceededError' })
+  expect(await (await data.readBlob('docs'))?.text()).toBe('old')
+  expect(await data.usage()).toBe(3)
+  const namespace = await root.getDirectoryHandle('txunos-app-storage')
+  const folder = [...namespace.children.values()][0] as MemoryDirectory
+  expect(folder.children.size).toBe(1)
+  await data.clear()
+  expect(namespace.children.size).toBe(0)
+  expect(await data.usage()).toBe(0)
+})
+
+it('evicts by bytes and last use, invalidates only the changed drive and rejects stale previews', async () => {
+  installOpfs()
+  const cache = thumbnailCache()
+  const signal = new AbortController().signal
+  const keys = ['a', 'b', 'c'].map(mountId => thumbnailKey({ ...entry, mountId }))
+  const preview = { blob: new Blob(['1234']), width: 10, height: 10 }
+  expect(await thumbnailLimit()).toBe(256 * 1024 * 1024)
+  await cache.setLimit(10)
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1)
+  await cache.save(keys[0]!, preview, signal)
+  now.mockReturnValue(100)
+  await cache.save(keys[1]!, preview, signal)
+  now.mockReturnValue(40000)
+  await cache.lookup(keys[0]!)
+  await cache.save(keys[2]!, preview, signal)
+  expect(await cache.bytes()).toBe(8)
+  expect(await cache.lookup(keys[1]!)).toBeUndefined()
+  expect(await cache.lookup(keys[0]!)).toMatchObject({ width: 10 })
+  await cache.invalidate({ kind: 'delete', target: entry })
+  expect(await cache.bytes()).toBe(4)
+  expect(await cache.lookup(keys[0]!)).toBeUndefined()
+  expect(await cache.lookup(keys[2]!)).toBeDefined()
+  await cache.clear()
+  await expect(cache.save(keys[1]!, preview, signal)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await thumbnailCache().bytes()).toBe(0)
+  expect(await thumbnailLimit()).toBe(10)
+})
+
+it('handles concurrent upgrade attempts on a fresh origin without creating legacy databases', async () => {
+  const locks = new Map<string, Promise<unknown>>()
+  vi.stubGlobal('navigator', { locks: {
+    request(name: string, operation: () => Promise<unknown>) {
+      const pending = (locks.get(name) ?? Promise.resolve()).then(operation)
+      locks.set(name, pending)
+      return pending
+    }
+  } })
+  vi.stubGlobal('localStorage', { getItem: () => null })
+  const removeItem = vi.fn()
+  vi.stubGlobal('sessionStorage', { removeItem })
+  const warn = vi.fn(async () => {})
+  await Promise.all([retireLegacy('/', warn), retireLegacy('/', warn)])
+  expect(warn).not.toHaveBeenCalled()
+  expect(removeItem).toHaveBeenCalledTimes(1)
+  expect((await indexedDB.databases()).map(d => d.name)).toEqual(['txunos-app-storage'])
 })

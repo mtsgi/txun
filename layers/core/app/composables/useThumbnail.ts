@@ -101,9 +101,24 @@ function cancel(job: Job) {
   finish(job)
 }
 
+// A disconnected drive may never resolve getFile(). Release the queue slot
+// even when a browser API cannot itself be aborted. Late results are discarded.
 async function processJob(job: Job) {
-  const cache = thumbnailCache()
   const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(12000)])
+  let abort: () => void
+  const stopped = new Promise<undefined>((resolve) => {
+    abort = () => resolve(undefined)
+    signal.addEventListener('abort', abort, { once: true })
+  })
+  try {
+    return await Promise.race([generate(job, signal), stopped])
+  } finally {
+    signal.removeEventListener('abort', abort!)
+  }
+}
+
+async function generate(job: Job, signal: AbortSignal) {
+  const cache = thumbnailCache()
   const hit = await cache.lookup(job.key).catch(() => undefined)
   signal.throwIfAborted()
   if (hit) return hit

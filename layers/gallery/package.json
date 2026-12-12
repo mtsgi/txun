@@ -2,6 +2,9 @@
   "name": "@txun/gallery",
   "version": "1.0.0",
   "type": "module",
+  "exports": {
+    ".": "./nuxt.config.ts"
+  },
   "files": [
     "app",
     "i18n",
