@@ -42,6 +42,8 @@ Each app component is rendered inside `DesktopAppWindow`'s `.window-content` con
 
 IsolatedHtmlPreview renders HTML and inline CSS in an opaque-origin frame. External resource loads, parent and storage access, popups and top-level navigation are blocked. Inline scripts are disabled by default. Change revision to reload the same snapshot.
 
+Settings invokes useWindowCloseGuard during app data deletion. Await saves and checkpoints during preparation. Return false on failure or cancellation. Writes are blocked during deletion after all windows close. See the [app storage contract](devices-storage.md#desktop-storage).
+
 ~~~vue title="guarded-preview.vue" sample="guarded-preview"
 <script setup lang="ts">
 const { windowId } = defineProps<{ windowId: string }>()

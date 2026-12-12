@@ -249,7 +249,7 @@ it('handles concurrent upgrade attempts on a fresh origin without creating legac
   expect((await indexedDB.databases()).map(d => d.name)).toEqual(['txunos-app-storage'])
 })
 
-it('fails closed and blocks new launches and handles throughout reset, including failed cleanup', async () => {
+it('fails closed and allows checkpoints only during guarded close, including failed cleanup', async () => {
   const d = useDesktopStore()
   const app = { id: 'test', name: 'Test', nameKey: 'test', icon: '', component: 'Test', defaultWidth: 400, defaultHeight: 400 }
   const id = d.openWindow(app)
@@ -261,8 +261,10 @@ it('fails closed and blocks new launches and handles throughout reset, including
   d.registerCloseGuard(id, async () => {
     expect(() => d.openWindow(app)).toThrow()
     late = useAppStorage(app.id)
-    await expect(late.saveState('k', 2)).rejects.toMatchObject({ name: 'AbortError' })
-    await expect(old.saveState('k', 3)).rejects.toMatchObject({ name: 'AbortError' })
+    await late.saveState('k', 2)
+    await old.saveState('k', 3)
+    expect(await late.loadState('k')).toBe(3)
+    await expect(late.clear()).rejects.toMatchObject({ name: 'AbortError' })
     await useAppStorage('other').saveState('k', 4)
     return true
   })

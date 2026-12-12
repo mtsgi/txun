@@ -100,6 +100,112 @@ def reset_checks(context, url):
     print("reset: late tab, blocked write, cancellation, owner loss, recovery and commit passed")
 
 
+def editor_checks(context, url):
+    owner = tab(context, url)
+    owner.evaluate("launch('settings', {tab:'default-apps'})")
+    owner.locator('.manager nav').get_by_text('Apps', exact=True).click()
+    owner.locator('.manager .entry').filter(has_text='Text Editor').click()
+    peer = tab(context, url)
+    peer.evaluate("""async () => {
+      await fs.writeFile(ref('/original.txt'), new Blob(['original']))
+      window.count = async () => {
+        const db = await new Promise(resolve => {
+          const r = indexedDB.open('txunos-app-storage')
+          r.onsuccess = () => resolve(r.result)
+        })
+        const r = db.transaction('records').objectStore('records').getAllKeys()
+        return new Promise(resolve => {
+          r.onsuccess = () => { db.close(); resolve(r.result.filter(k => k.startsWith('["text-editor","data"]:'))) }
+        })
+      }
+    }""")
+
+    def start():
+        owner.bring_to_front()
+        owner.locator('.manager').get_by_text('Delete data', exact=True).click()
+        owner.locator('button[type=submit]:visible').last.click()
+
+    def opened(draft):
+        peer.bring_to_front()
+        peer.evaluate("""content => d.openWindow(d.apps.find(a => a.id === 'text-editor'),
+          {args:{content, filename:'kept.txt'}}, true)""", draft)
+        peer.locator(".cm-content").last.wait_for()
+        peer.wait_for_function("async () => (await count()).some(k => k.includes('session:'))")
+
+    def completed():
+        peer.wait_for_function("!d.windows.some(w => w.appId === 'text-editor') && !localStorage.getItem('txun:reset:text-editor')", polling=60)
+        assert peer.evaluate("count()") == []
+
+    def refused():
+        owner.bring_to_front()
+        owner.get_by_text("Deletion cancelled", exact=True).wait_for()
+        owner.locator('button[type=submit]:visible').last.click()
+        assert peer.evaluate("d.windows.filter(w => w.appId === 'text-editor').length") == 2
+        assert peer.evaluate("count()")
+
+    def choose(choice):
+        peer.wait_for_function("localStorage.getItem('txun:reset:text-editor')?.startsWith('prepare:')", polling=50)
+        peer.bring_to_front()
+        peer.locator('[data-dialog-id]').get_by_text(choice, exact=True).last.click()
+
+    opened("")
+    start()
+    completed()
+    print("clean checkpoint and reset passed")
+    opened("keep this")
+    opened("")
+    start()
+    peer.wait_for_function("localStorage.getItem('txun:reset:text-editor')?.startsWith('prepare:')", polling=50)
+    late = tab(context, url)
+    rejected = "() => { try { launch('text-editor'); return false } catch { return true } }"
+    assert late.evaluate(rejected)
+    choose('Cancel')
+    refused()
+    start()
+    choose('Save')
+    peer.evaluate("""() => {
+      const write = FileSystemFileHandle.prototype.createWritable
+      FileSystemFileHandle.prototype.createWritable = function (...args) {
+        if (this.name === 'kept.txt') {
+          FileSystemFileHandle.prototype.createWritable = write
+          throw new DOMException('full', 'QuotaExceededError')
+        }
+        return write.apply(this, args)
+      }
+    }""")
+    peer.locator('form.file-dialog button[type=submit]').click()
+    refused()
+    print("cancel and save failure retained both editors and session")
+    owner.evaluate("""() => {
+      const remove = FileSystemDirectoryHandle.prototype.removeEntry
+      FileSystemDirectoryHandle.prototype.removeEntry = async function (...args) {
+        if (this.name === 'txunos-app-storage') {
+          FileSystemDirectoryHandle.prototype.removeEntry = remove
+          await new Promise(resolve => { window.finishDeletion = resolve })
+        }
+        return remove.apply(this, args)
+      }
+    }""")
+    start()
+    choose('Save')
+    peer.locator('form.file-dialog button[type=submit]').click()
+    owner.wait_for_function("!!window.finishDeletion", polling=50)
+    assert late.evaluate(rejected)
+    peer.evaluate("stores.get('file-dialog').remember('text-editor', ref('/Videos'))")
+    assert peer.evaluate('read', '["text-editor","data"]:rfile-dialog:recent-directory:text-editor') != {'mountId': 'txunos-default', 'path': '/Videos'}
+    owner.evaluate("finishDeletion()")
+    completed()
+    opened("discard this")
+    start()
+    choose('Discard Changes')
+    completed()
+    assert peer.evaluate("fs.readTextFile(ref('/kept.txt'))") == "keep this"
+    assert peer.evaluate("fs.readTextFile(ref('/original.txt'))") == "original"
+    print("save, discard, both launch gates, retained files and relaunch passed")
+    for page in (late, peer, owner):
+        page.close()
+
+
 def fixtures():
     def photo(size, date=None):
         buf = io.BytesIO()
@@ -210,6 +316,7 @@ if __name__ == "__main__":
     with sync_playwright() as driver:
         browser = driver.chromium.launch(executable_path=shutil.which("chromium"))
         context = browser.new_context(viewport={"width": 1360, "height": 890})
+        editor_checks(context, base)
         reset_checks(context, base)
         media_checks(context, base)
         browser.close()

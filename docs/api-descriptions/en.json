@@ -504,7 +504,7 @@
     "summary": "App launcher panel supporting registered app grids, search filtering, and custom folders."
   },
   "window-manager.useWindowCloseGuard": {
-    "summary": "Register a scoped guard for the given window."
+    "summary": "Register a scoped guard. Await saves during close preparation and veto on cancellation or failure."
   },
   "window-manager.WindowCloseGuard": {
     "summary": "Approve or veto a close request."
@@ -557,7 +557,7 @@
     "summary": "Builds the source for the Core isolated preview frame."
   },
   "devices-storage.useAppStorage": {
-    "summary": "Store data per app and area. Writes during reset or from a cleared generation are rejected.",
+    "summary": "Persist checkpoints during close preparation. Reject writes during deletion or from cleared generations.",
     "params": {
       "appId": "Registered app ID",
       "area": "data for user content or cache for disposable material"

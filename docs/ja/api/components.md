@@ -42,6 +42,8 @@ keywords:
 
 IsolatedHtmlPreview は不透明オリジンのフレームに HTML とインライン CSS を表示します。外部取得、親ページ・ストレージへのアクセス、ポップアップ、トップレベル遷移は遮断します。インラインスクリプトは既定で無効です。同じ原文を再読み込みするには revision を変更します。
 
+設定からのデータ削除でも useWindowCloseGuard が呼ばれます。終了準備中に保存とチェックポイントを完了し、失敗やキャンセルでは false を返してください。全ウィンドウ終了後の削除段階には書き込めません。[アプリストレージの契約](devices-storage.md#desktop-storage)も参照してください。
+
 ~~~vue title="guarded-preview.vue" sample="guarded-preview"
 <script setup lang="ts">
 const { windowId } = defineProps<{ windowId: string }>()

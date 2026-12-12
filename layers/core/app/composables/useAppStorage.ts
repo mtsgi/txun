@@ -1,4 +1,4 @@
-import { resetting, resetToken } from '../utils/reset-gate'
+import { storageBlocked, resetting, resetToken } from '../utils/reset-gate'
 
 type Area = 'data' | 'cache'
 type Change = { key: string, value?: unknown, expected?: unknown }
@@ -103,11 +103,11 @@ export function storageArea(appId: string, area: Area, owner?: string) {
   const ns = JSON.stringify([appId, area])
   const prefix = ns + ':'
   const guarded = !appId.startsWith('@system/')
-  const blockedAtCreation = guarded && resetting(appId)
+  const blockedAtCreation = guarded && storageBlocked(appId)
   const version = generations.get(ns)
   function allowed() {
     if (!guarded) return
-    if (owner ? resetToken(appId) !== owner : blockedAtCreation || resetting(appId) || generations.get(ns) !== version)
+    if (owner ? resetToken(appId) !== owner : blockedAtCreation || storageBlocked(appId) || generations.get(ns) !== version)
       throw new DOMException('Storage reset', 'AbortError')
   }
   const epoch = () => run('readonly', store => request(store.get(ns)))
@@ -230,6 +230,7 @@ export function storageArea(appId: string, area: Area, owner?: string) {
   async function clear() {
     await storageLock(ns, async () => {
       allowed()
+      if (guarded && !owner && resetting(appId)) throw new DOMException('Storage reset', 'AbortError')
       const token = owner ?? crypto.randomUUID()
       if (typeof globalThis.navigator?.storage?.getDirectory === 'function') {
         await (await root()).removeEntry(await hash(ns), { recursive: true }).catch((e) => {

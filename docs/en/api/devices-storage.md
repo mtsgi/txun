@@ -18,7 +18,9 @@ keywords:
 
 Persist app preferences and lightweight state with `useAppStorage('my-app')` (`saveState`, `loadState<T>`, `deleteState`). Reactive Vue proxies are safely JSON-normalized before writing to IndexedDB. See the [State Persistence Cookbook](../cookbook/state-persistence.md#storage-composable) for a verified pattern.
 
-Acquire a handle before starting asynchronous work. Keep it for the entire operation. During deletion in Settings, writes and user data reads for that app can reject with AbortError. Discard handles acquired during deletion and writes from a cleared generation. Reset runtime state in onStorageClear and acquire a fresh handle only for new work. Never retry with a stale payload. The low-level clear() operation clears just its area. Settings coordinates the window close guards for user data deletion.
+Settings first blocks new launches of the target app across all tabs. During preparation, a tab closing existing windows may still persist that app’s state. Await required checkpoints inside the close guard. Cancellation, a failed save or a veto stops deletion. Files already saved on drives are retained.
+
+After all tabs confirm closure, app writes are blocked. The namespace lock and IndexedDB transaction coordinate clearing and advancing the generation. Late writes from old handles reject with AbortError. Keep the handle acquired before starting work and never replay old results with a new handle. Reset runtime state in onStorageClear. If the initiating tab exits, peers check the committed generation after lock release before re-enabling launches. Low-level clear() clears only its area and does not run guards.
 
 <a id="hardware-devices"></a>
 ## Hardware Devices, Camera & PWA APIs

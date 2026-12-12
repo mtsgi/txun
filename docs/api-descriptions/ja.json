@@ -504,7 +504,7 @@
     "summary": "登録済みアプリ一覧・インクリメンタル検索・フォルダー整理を提供するアプリランチャー。"
   },
   "window-manager.useWindowCloseGuard": {
-    "summary": "指定のウィンドウに終了ガードを登録します。"
+    "summary": "終了準備中に必要な保存を待ち、キャンセルや失敗時には終了を拒否するガードを登録します。"
   },
   "window-manager.WindowCloseGuard": {
     "summary": "終了要求を承認または拒否します。"
@@ -557,7 +557,7 @@
     "summary": "Core の隔離プレビュー用フレームの表示内容を生成します。"
   },
   "devices-storage.useAppStorage": {
-    "summary": "アプリ・用途ごとに保存し、削除中や古い世代の書き込みを拒否します。",
+    "summary": "終了準備時の確定保存を許可し、削除段階と旧世代からの書き込みを拒否します。",
     "params": {
       "appId": "登録済みアプリのID",
       "area": "data は利用者データ、cache は再生成可能な内容"
