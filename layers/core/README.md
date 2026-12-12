@@ -44,6 +44,12 @@ The picker returns drive-aware references. For saving, pass the returned `file` 
 
 Each request keeps its owner and is displayed in arrival order. Closing the owner cancels its displayed and queued requests. Cancellation resolves a prompt with `null`, a confirmation with `false`, and an alert with no value. Omit the window ID for a desktop-wide request, or pass `windowId` with a request to override the default owner. Prompts require a non-blank value by default, and confirmations accept `destructive: true` for the danger style.
 
+## Close guards, preview, and conditional writes
+
+Register `useWindowCloseGuard(windowId, guard)` in app setup and await the close result. Use `useWindowDialog(windowId).choose()` for named actions, `IsolatedHtmlPreview` for sandboxed document snapshots, and `expectedVersion` to compare a file version before writing.
+
+See the [English API](../../docs/en/api/window-manager.md) and [Japanese API](../../docs/ja/api/window-manager.md).
+
 ## Intents
 
 Declare the actions and data your Layer receives in `registerApp({ …, intents })`.

@@ -47,6 +47,7 @@ export function useWindowManager() {
     openApp,
     openWindow: (app: AppMeta, options?: Partial<WindowState>) => store.openWindow(app, options),
     closeWindow: (id: string) => store.closeWindow(id),
+    closeWindows: (ids: readonly string[]) => store.closeWindows(ids),
     minimizeWindow: (id: string) => store.minimizeWindow(id),
     restoreWindow: (id: string) => store.restoreWindow(id),
     toggleMaximize: (id: string) => store.toggleMaximize(id),

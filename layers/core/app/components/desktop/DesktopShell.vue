@@ -164,6 +164,7 @@ const vdesktopTransitionName = computed(() =>
 
 const { toDefineShortcutKey } = useShortcuts()
 const windowDialogs = useWindowDialogStore()
+watch(() => store.closePresentation, closeOverview)
 
 const shellShortcuts = computed(() => {
   const config: Record<string, { handler: () => void, usingInput?: boolean }> = {}
@@ -233,7 +234,7 @@ const shellShortcuts = computed(() => {
   if (closeWindowKey) {
     config[closeWindowKey] = {
       handler: () => {
-        if (store.topWindow) store.closeWindow(store.topWindow.id)
+        if (store.topWindow && !windowDialogs.activeFor(store.topWindow.id)) void store.closeWindow(store.topWindow.id)
       },
       usingInput: false
     }

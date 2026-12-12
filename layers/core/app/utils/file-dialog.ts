@@ -7,9 +7,11 @@ import { fileExtension, intentKeys, normalizeIntentExtension, normalizeIntentMim
 export function matchesFileDialogFormat(entry: FileSystemEntry, format: FileDialogFormat | null): boolean {
   if (entry.kind === 'directory' || !format || format.allFiles) return true
   const keys = intentKeys('open', { kind: 'file', ref: entry, mime: entry.mime })
-  return keys.some(key => key.format === 'extension'
-    ? format.extensions?.some(ext => normalizeIntentExtension(ext) === key.value)
-    : key.format === 'mime' && format.mimeTypes?.some(mime => normalizeIntentMime(mime) === key.value))
+  return keys.some((key) => {
+    if (key.format === 'filename') return format.filenames?.some(name => name.toLowerCase() === key.value)
+    if (key.format === 'extension') return format.extensions?.some(ext => normalizeIntentExtension(ext) === key.value)
+    return key.format === 'mime' && format.mimeTypes?.some(mime => normalizeIntentMime(mime) === key.value)
+  })
 }
 
 /** 入力を保ちつつ、補完後の名前と明示拡張子の不一致を求める。 */
@@ -17,6 +19,7 @@ export function resolveFileSaveName(input: string, format: FileDialogFormat | nu
   const raw = input.trim()
   if (!isValidFsEntryName(raw)) return { name: raw, valid: false, mismatch: false }
   if (!format || format.allFiles) return { name: raw, valid: true, mismatch: false }
+  if (format.filenames?.some(name => name.toLowerCase() === raw.toLowerCase())) return { name: raw, valid: true, mismatch: false }
   const defaultExtension = normalizeIntentExtension(format.defaultExtension ?? '')
   const extension = fileExtension(raw)
   const name = !extension && defaultExtension

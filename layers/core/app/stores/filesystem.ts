@@ -25,7 +25,8 @@ import type {
   FileSystemErrorCode,
   FileSystemMount,
   FileSystemPermissionState,
-  FileTransferOptions
+  FileTransferOptions,
+  FileWriteOptions
 } from '../utils/filesystem-types'
 
 export { DEFAULT_MOUNT_ID, DesktopFileSystemError }
@@ -36,7 +37,8 @@ export type {
   FileSystemErrorCode,
   FileSystemMount,
   FileSystemPermissionState,
-  FileTransferOptions
+  FileTransferOptions,
+  FileWriteOptions
 }
 
 const STANDARD_FOLDERS = ['Documents', 'Downloads', 'Pictures', 'Music', 'Videos']
@@ -499,18 +501,18 @@ export const useFileSystemStore = defineStore('filesystem', () => {
   async function writeFile(
     target: FileRef,
     content: string | Blob | ReadableStream<Uint8Array>,
-    options: FileTransferOptions = {}
+    options: FileWriteOptions = {}
   ): Promise<void> {
     await serialize(() => withErrors(target, async () => {
       const ref = { ...target, path: checkedPath(target) }
       const { parent, name } = await parentEntry(ref, true)
       const kind = await writeEntry(parent, name, content, options)
-      emit({ kind, target: ref })
+      emit({ kind, target: ref, ...(options.writeId ? { writeId: options.writeId } : {}) })
     }))
   }
 
   /** テキストファイルを書き込む。 */
-  async function writeTextFile(target: FileRef, content: string, options?: FileTransferOptions): Promise<void> {
+  async function writeTextFile(target: FileRef, content: string, options?: FileWriteOptions): Promise<void> {
     await writeFile(target, content, options)
   }
 

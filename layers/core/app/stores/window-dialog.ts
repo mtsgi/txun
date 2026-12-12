@@ -17,6 +17,12 @@ export interface WindowConfirmOptions extends WindowDialogOptions {
   destructive?: boolean
 }
 
+/** A dialog with explicitly named actions and a cancel button. */
+export interface WindowChoiceOptions extends WindowDialogOptions {
+  cancelLabel?: string
+  choices: readonly { id: string, label: string, destructive?: boolean }[]
+}
+
 /** 文字列入力と同期バリデーションの指定。 */
 export interface WindowPromptOptions extends WindowDialogOptions {
   cancelLabel?: string
@@ -33,6 +39,7 @@ export type WindowDialogRequest
   = | { id: number, kind: 'prompt', options: WindowPromptOptions }
     | { id: number, kind: 'confirm', options: WindowConfirmOptions }
     | { id: number, kind: 'alert', options: WindowDialogOptions }
+    | { id: number, kind: 'choice', options: WindowChoiceOptions }
 
 type FileRequest = { id: number, kind: 'file', windowId: string, file: FileDialogRequestOptions }
 type DialogRequest = WindowDialogRequest | FileRequest
@@ -107,6 +114,13 @@ export const useWindowDialogStore = defineStore('window-dialog', () => {
     return new Promise(resolve => enqueue({ id: ++nextId, kind: 'alert', options: { ...options } }, () => resolve()))
   }
 
+  function choose(options: WindowChoiceOptions): Promise<string | null> {
+    return new Promise(resolve => enqueue(
+      { id: ++nextId, kind: 'choice', options: { ...options } },
+      result => resolve(typeof result === 'string' ? result : null)
+    ))
+  }
+
   /** ファイル要求を同じ所有者の通常キューに追加する。 */
   function requestFile(windowId: string, file: FileDialogRequestOptions): Promise<FileDialogOutcome> {
     return new Promise(resolve => enqueue({ id: ++nextId, kind: 'file', windowId, file }, (result) => {
@@ -140,7 +154,9 @@ export const useWindowDialogStore = defineStore('window-dialog', () => {
   function submit(id: number, value = ''): WindowPromptError | undefined {
     const request = findActive(id)?.item.request
     if (!request || request.kind === 'file') return
-    if (request.kind === 'prompt') {
+    if (request.kind === 'choice') {
+      if (request.options.choices.some(choice => choice.id === value)) finish(id, value)
+    } else if (request.kind === 'prompt') {
       if (!request.options.allowEmpty && !value.trim()) return 'required'
       const message = request.options.validate?.(value)
       if (message) return { message }
@@ -171,5 +187,5 @@ export const useWindowDialogStore = defineStore('window-dialog', () => {
     for (const [owner, requests] of owners) cancelOwner(owner, requests)
   })
 
-  return { active, activeFor, stackFor, prompt, confirm, alert, requestFile, finishFile, submit, cancel }
+  return { active, activeFor, stackFor, prompt, confirm, alert, choose, requestFile, finishFile, submit, cancel }
 })

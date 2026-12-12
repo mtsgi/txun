@@ -36,7 +36,8 @@
         "cp": "コピーしました: {from} -> {to}",
         "open": "アプリを起動しました: {name}",
         "kill": "ウィンドウを終了しました: {target}",
-        "killAll": "アプリ {target} のすべてのウィンドウを終了しました"
+        "killAll": "アプリ {target} のすべてのウィンドウを終了しました",
+        "closeCancelled": "{target} のウィンドウの一部は開いたままです。"
       },
       "error": {
         "unsupported": "このブラウザでは File System Access API は非対応です。",

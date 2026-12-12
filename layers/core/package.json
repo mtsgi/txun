@@ -15,7 +15,10 @@
     "./composables/useFileDialog": "./app/composables/useFileDialog.ts",
     "./composables/useWindowDialog": "./app/composables/useWindowDialog.ts",
     "./stores/desktop": "./app/stores/desktop.ts",
-    "./stores/filesystem": "./app/stores/filesystem.ts"
+    "./stores/filesystem": "./app/stores/filesystem.ts",
+    "./composables/useWindowCloseGuard": "./app/composables/useWindowCloseGuard.ts",
+    "./filesystem-version": "./app/utils/filesystem-version.ts",
+    "./components/IsolatedHtmlPreview": "./app/components/IsolatedHtmlPreview.vue"
   },
   "peerDependencies": {
     "@nuxt/ui": "^4.6.1",

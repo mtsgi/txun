@@ -11,6 +11,10 @@
         "en": "Window lifecycle, virtual desktops, app registration, OS shortcuts, and pure window geometry utilities."
       },
       "symbols": [
+        { "name": "WindowCloseApproval", "kind": "interface", "file": "layers/core/app/utils/window-close.ts" },
+        { "name": "WindowCloseContext", "kind": "interface", "file": "layers/core/app/utils/window-close.ts" },
+        { "name": "WindowCloseGuard", "kind": "type", "file": "layers/core/app/utils/window-close.ts" },
+        { "name": "useWindowCloseGuard", "kind": "composable", "file": "layers/core/app/composables/useWindowCloseGuard.ts" },
         { "name": "useWindowManager", "kind": "composable", "file": "layers/core/app/composables/useWindowManager.ts" },
         { "name": "useVirtualDesktop", "kind": "composable", "file": "layers/core/app/composables/useVirtualDesktop.ts" },
         { "name": "useDesktopStore", "kind": "store", "file": "layers/core/app/stores/desktop.ts" },
@@ -45,6 +49,10 @@
         "en": "Explicit-reference file system API unifying OPFS internal drives and external mounts, types, and path helpers."
       },
       "symbols": [
+        { "name": "sameFileVersion", "kind": "function", "file": "layers/core/app/utils/filesystem-version.ts" },
+        { "name": "getFileVersion", "kind": "function", "file": "layers/core/app/utils/filesystem-version.ts" },
+        { "name": "FileWriteOptions", "kind": "interface", "file": "layers/core/app/utils/filesystem-types.ts" },
+        { "name": "FileVersion", "kind": "interface", "file": "layers/core/app/utils/filesystem-types.ts" },
         { "name": "useFileSystem", "kind": "composable", "file": "layers/core/app/composables/useFileSystem.ts" },
         { "name": "useFileSystemStore", "kind": "store", "file": "layers/core/app/stores/filesystem.ts" },
         { "name": "useFileFavorites", "kind": "composable", "file": "layers/core/app/composables/useFileFavorites.ts" },
@@ -114,6 +122,7 @@
         "en": "Window-scoped confirm, prompt, and alert dialogs plus the shared file picker and save dialog APIs."
       },
       "symbols": [
+        { "name": "WindowChoiceOptions", "kind": "interface", "file": "layers/core/app/stores/window-dialog.ts" },
         { "name": "useWindowDialog", "kind": "composable", "file": "layers/core/app/composables/useWindowDialog.ts" },
         { "name": "useWindowDialogStore", "kind": "store", "file": "layers/core/app/stores/window-dialog.ts" },
         { "name": "WindowDialogApi", "kind": "interface", "file": "layers/core/app/composables/useWindowDialog.ts" },
@@ -188,6 +197,8 @@
         "en": "Desktop shell, window frame, shared dialog, and intent chooser Vue components provided by @txun/core."
       },
       "symbols": [
+        { "name": "createLocalHtmlPreview", "kind": "function", "file": "layers/core/app/utils/local-html.ts" },
+        { "name": "IsolatedHtmlPreview", "kind": "component", "file": "layers/core/app/components/IsolatedHtmlPreview.vue" },
         { "name": "DesktopShell", "kind": "component", "file": "layers/core/app/components/desktop/DesktopShell.vue" },
         { "name": "DesktopAppWindow", "kind": "component", "file": "layers/core/app/components/desktop/AppWindow.vue" },
         { "name": "DesktopWindowDialog", "kind": "component", "file": "layers/core/app/components/desktop/DesktopWindowDialog.vue" },

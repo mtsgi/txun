@@ -1,3 +1,5 @@
+import { EditorView } from '@codemirror/view'
+import { IDBFactory } from 'fake-indexeddb'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { DOMWrapper, flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -33,42 +35,35 @@ afterEach(() => {
 })
 
 describe('App operations awaiting a destructive confirmation', () => {
-  it('keeps the selected editor tab and closes the original target even if it moves or has already closed', async () => {
+  it('keeps all drafts when a window close is cancelled after choosing to discard one tab', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    loadState.mockResolvedValue(undefined)
     vi.spyOn(useFileSystemStore(), 'restoreMounts').mockResolvedValue()
     const dialogs = useWindowDialogStore()
     const windowId = openApp('text-editor')
+    const desktop = useDesktopStore()
     const editor = await mountSuspended(TextEditor, { props: { windowId } })
     try {
-      const tab = (index: number) => editor.findAll('.tab-item')[index]!
-      const field = () => editor.get('textarea')
-      const close = (index: number) => tab(index).get('.tab-close-btn').trigger('click')
-      const create = () => editor.get('.toolbar button:has(.i-lucide\\:file-plus)').trigger('click')
-
-      await create()
-      await field().setValue('discard only this draft')
-      await create()
-      await field().setValue('keep this draft')
-      await tab(1).trigger('click')
-      await close(1)
-      expect(dialogs.activeFor(windowId)).toMatchObject({ options: { windowId, destructive: true } })
+      const fill = async (text: string) => {
+        await vi.waitFor(() => expect(editor.find('.cm-editor').exists()).toBe(true))
+        const view = EditorView.findFromDOM(editor.get('.cm-editor').element as HTMLElement)!
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })
+      }
+      await fill('first draft')
+      await editor.get('button[aria-label="New Document"]').trigger('click')
+      await fill('second draft')
+      const closing = desktop.closeWindow(windowId)
+      await vi.waitFor(() => expect(dialogs.activeFor(windowId)?.kind).toBe('choice'))
+      dialogs.submit(dialogs.activeFor(windowId)!.id, 'discard')
+      await vi.waitFor(() => expect(dialogs.activeFor(windowId)?.kind).toBe('choice'))
       dialogs.cancel(dialogs.activeFor(windowId)!.id)
-      await flushPromises()
-      expect(editor.findAll('.tab-item')).toHaveLength(3)
-      expect((field().element as HTMLTextAreaElement).value).toBe('discard only this draft')
-
-      await close(1)
-      await close(1)
-      await close(0)
-      await tab(1).trigger('click')
-      dialogs.submit(dialogs.activeFor(windowId)!.id)
-      await flushPromises()
-      dialogs.submit(dialogs.activeFor(windowId)!.id)
-      await flushPromises()
-      expect(editor.findAll('.tab-item')).toHaveLength(1)
-      expect((field().element as HTMLTextAreaElement).value).toBe('keep this draft')
+      await expect(closing).resolves.toBe(false)
+      expect(editor.findAll('[role=tab]')).toHaveLength(2)
+      expect(editor.get('.cm-content').text()).toBe('second draft')
     } finally {
-      useDesktopStore().closeWindow(windowId)
       editor.unmount()
+      await desktop.closeWindow(windowId)
+      vi.unstubAllGlobals()
     }
   })
 

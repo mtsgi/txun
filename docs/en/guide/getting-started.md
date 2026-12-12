@@ -37,3 +37,5 @@ keywords:
 - New to the repository? Start with [Environment Setup](./setup.md#installation).
 - Ready to build your first app layer? Follow [Building a Minimal App](../cookbook/minimal-app.md#registration).
 - Inside TxunOS Terminal, run `intent open txun://docs/guide/setup#installation` to jump straight to any page and section.
+
+- [Edit and recover documents in Text Editor](./text-editor.md#editing).

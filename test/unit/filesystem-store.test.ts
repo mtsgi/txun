@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { DEFAULT_MOUNT_ID, useFileSystemStore } from '../../layers/core/app/stores/filesystem'
 import type { FileRef, FileSystemChange } from '../../layers/core/app/stores/filesystem'
 import type { ExternalMountRecord, InternalDriveRecord } from '../../layers/core/app/utils/filesystem-storage'
+import { getFileVersion } from '../../layers/core/app/utils/filesystem-version'
 import { resolveFsPath } from '../../layers/core/app/utils/filesystem-path'
 
 const storage = vi.hoisted(() => ({
@@ -30,7 +31,7 @@ class MemoryFile {
   constructor(readonly name: string) {}
 
   async isSameEntry(other: unknown) { return this === other }
-  async getFile() { return new File(this.bytes, this.name) }
+  async getFile() { return new File(this.bytes, this.name, { lastModified: 10 }) }
 
   async createWritable() {
     const staged: BlobPart[] = []
@@ -140,6 +141,22 @@ describe('useFileSystemStore', () => {
   it('starts empty, and resolves paths from the current directory', () => {
     expect(useFileSystemStore().mounts).toEqual([])
     expect(resolveFsPath('/home/user', '../docs/file.txt')).toBe('/home/docs/file.txt')
+  })
+
+  it('rejects a stale conditional write even when metadata is unchanged and identifies successful writes', async () => {
+    const fs = useFileSystemStore()
+    await fs.restoreMounts()
+    const target = standard('/notes.txt')
+    const changes: FileSystemChange[] = []
+    fs.subscribe(change => changes.push(change))
+    await fs.writeTextFile(target, 'first')
+    const initial = await getFileVersion(await fs.readFileBlob(target))
+    await fs.writeTextFile(target, 'other', { overwrite: true })
+    await expect(fs.writeTextFile(target, 'third', { expectedVersion: initial, overwrite: true })).rejects.toHaveProperty('code', 'FILE_CHANGED')
+    expect(await fs.readTextFile(target)).toBe('other')
+    const current = await getFileVersion(await fs.readFileBlob(target))
+    await fs.writeTextFile(target, 'third', { expectedVersion: current, overwrite: true, writeId: 'editor-save' })
+    expect(changes.at(-1)).toEqual({ target, kind: 'update', writeId: 'editor-save' })
   })
 
   it('coalesces first initialization, restores stable IDs and names, and does not recreate standard folders', async () => {

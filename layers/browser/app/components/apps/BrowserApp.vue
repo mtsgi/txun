@@ -2,7 +2,7 @@
 import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
 import { basenameFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
 import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
-import { createLocalHtmlPreview } from '../../utils/local-html'
+import IsolatedHtmlPreview from '#layers/txunos-core/app/components/IsolatedHtmlPreview.vue'
 
 const { windowId } = defineProps<{ windowId: string }>()
 const { t } = useI18n()
@@ -74,7 +74,7 @@ watch([() => activeTab.value?.localFile, activeTabId, showSettings, previewRevis
   tab.isLoading = true
   try {
     const html = await readTextFile(file)
-    if (!stale) previewDocument.value = createLocalHtmlPreview(html)
+    if (!stale) previewDocument.value = html
   } catch {
     if (!stale) previewError.value = true
   } finally {
@@ -551,12 +551,12 @@ useAppIntent(windowId, ({ action, items }, signal) => {
         v-for="tab in tabs"
         :key="tab.id"
       >
-        <iframe
-          v-if="tab.localFile && tab.id === activeTabId && !showSettings && previewDocument"
-          :srcdoc="previewDocument"
+        <IsolatedHtmlPreview
+          v-if="tab.localFile && tab.id === activeTabId && !showSettings && previewDocument !== undefined"
+          :html="previewDocument"
+          :revision="previewRevision"
           class="browser-frame"
-          sandbox="allow-scripts"
-          referrerpolicy="no-referrer"
+          allow-scripts
           :title="t('apps.browser.localPreview', { name: tab.title })"
         />
         <iframe

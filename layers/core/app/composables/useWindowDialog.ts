@@ -1,12 +1,13 @@
 import { useWindowDialogStore } from '../stores/window-dialog'
-import type { WindowConfirmOptions, WindowDialogOptions, WindowPromptOptions } from '../stores/window-dialog'
+import type { WindowChoiceOptions, WindowConfirmOptions, WindowDialogOptions, WindowPromptOptions } from '../stores/window-dialog'
 
-export type { WindowConfirmOptions, WindowDialogOptions, WindowPromptOptions }
+export type { WindowChoiceOptions, WindowConfirmOptions, WindowDialogOptions, WindowPromptOptions }
 
 /** TxunOS ウィンドウに紐づく非同期ダイアログ API。 */
 export interface WindowDialogApi {
   prompt: (options?: WindowPromptOptions) => Promise<string | null>
   confirm: (options?: WindowConfirmOptions) => Promise<boolean>
+  choose: (options: WindowChoiceOptions) => Promise<string | null>
   alert: (options?: WindowDialogOptions) => Promise<void>
 }
 
@@ -19,6 +20,7 @@ export function useWindowDialog(windowId?: string): WindowDialogApi {
   return {
     prompt: (options = {}) => store.prompt({ ...options, windowId: options.windowId ?? windowId }),
     confirm: (options = {}) => store.confirm({ ...options, windowId: options.windowId ?? windowId }),
+    choose: options => store.choose({ ...options, windowId: options.windowId ?? windowId }),
     alert: (options = {}) => store.alert({ ...options, windowId: options.windowId ?? windowId })
   }
 }

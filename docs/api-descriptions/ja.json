@@ -5,7 +5,9 @@
     "members": {
       "openApp": "登録済みアプリを ID で起動します。該当なしでは undefined を返します。",
       "setLocale": "デスクトップと Nuxt i18n の両方に反映します。",
-      "setTheme": "デスクトップと Nuxt UI のカラーモードに反映します。"
+      "setTheme": "デスクトップと Nuxt UI のカラーモードに反映します。",
+      "closeWindow": "終了できたかどうかを非同期で返します。",
+      "closeWindows": "複数のウィンドウを一つの終了要求で閉じます。"
     }
   },
   "window-manager.useVirtualDesktop": {
@@ -13,7 +15,8 @@
     "members": {
       "switchDesktop": "仮想デスクトップ ID で表示先を切り替えます。",
       "moveWindowToDesktop": "ウィンドウ ID と移動先デスクトップ ID を渡します。",
-      "openOverview": "Mission Control 形式の Overview を開きます。"
+      "openOverview": "Mission Control 形式の Overview を開きます。",
+      "removeDesktop": "デスクトップとウィンドウの削除が確定したかを返します。"
     }
   },
   "window-manager.useDesktopStore": {
@@ -21,7 +24,11 @@
     "members": {
       "registerApp": "Layer の Nuxt プラグインで AppMeta を渡し、ランチャーと Intent 候補に登録します。",
       "openWindow": "ウィンドウを開き、所有ダイアログや受信口に渡せる ID を返します。",
-      "closeWindow": "指定 ID のウィンドウを閉じます。クローズに伴い Intent 受信処理も終了します。"
+      "closeWindow": "ガードの承認後に ID で指定したウィンドウを閉じます。",
+      "removeVirtualDesktop": "終了対象の全ガードが承認した後でデスクトップを削除します。",
+      "registerCloseGuard": "終了ガードを登録し、解除するコールバックを返します。",
+      "hasCloseGuard": "ウィンドウに終了ガードがあるかを確認します。",
+      "closeWindows": "複数のウィンドウを一つの終了要求で閉じます。"
     }
   },
   "window-manager.useShortcuts": {
@@ -291,7 +298,10 @@
     "summary": "所有ウィンドウごとに通常要求の FIFO キューと入れ子のスタックを管理する。"
   },
   "dialogs.WindowDialogApi": {
-    "summary": "useWindowDialog() が返す prompt / confirm / alert のメソッドインターフェース。"
+    "summary": "useWindowDialog() が返す prompt / confirm / alert のメソッドインターフェース。",
+    "members": {
+      "choose": "選ばれた操作 ID または null を返します。"
+    }
   },
   "dialogs.WindowDialogOptions": {
     "summary": "通知・確認・入力ダイアログに共通のタイトル・説明・確定ボタンラベル等のオプション。"
@@ -333,17 +343,24 @@
     "summary": "初期フォルダは明示的な FileRef で指定する。"
   },
   "dialogs.SaveFileDialogOptions": {
-    "summary": "保存先を選ぶ際の推奨ファイル名、初期フォルダ、形式。"
+    "summary": "保存先を選ぶ際の推奨ファイル名、初期フォルダ、形式。",
+    "members": {
+      "verifyTargetVersion": "上書き承認時のファイル版を取得します。"
+    }
   },
   "dialogs.FileDialogFormat": {
-    "summary": "拡張子・MIME の条件と保存用の既定拡張子を持つ名前付き形式、またはすべてのファイル。"
+    "summary": "拡張子・MIME の条件と保存用の既定拡張子を持つ名前付き形式、またはすべてのファイル。",
+    "members": {
+      "filenames": "大文字と小文字を区別せず、完全なファイル名で判定します。"
+    }
   },
   "dialogs.FileSaveResult": {
     "summary": "確定した保存先、選択形式、上書きの許可。",
     "members": {
       "file": "呼び出し元が書き込む FileRef。",
       "format": "選択した形式。形式指定を省略した場合は null。",
-      "overwrite": "既存ファイルの上書きを許可した場合に true。"
+      "overwrite": "既存ファイルの上書きを許可した場合に true。",
+      "expectedVersion": "版照合を要求すると、承認時の版または新規保存先を示す null を返します。"
     }
   },
   "notifications-clipboard.useDesktopNotification": {
@@ -478,5 +495,58 @@
   },
   "components.DesktopAppLauncher": {
     "summary": "登録済みアプリ一覧・インクリメンタル検索・フォルダー整理を提供するアプリランチャー。"
+  },
+  "window-manager.useWindowCloseGuard": {
+    "summary": "指定のウィンドウに終了ガードを登録します。"
+  },
+  "window-manager.WindowCloseGuard": {
+    "summary": "終了要求を承認または拒否します。"
+  },
+  "window-manager.WindowCloseContext": {
+    "summary": "終了対象のウィンドウ群を渡し、確認するウィンドウを表示します。",
+    "members": {
+      "windowIds": "要求が対象とするウィンドウ ID 群。",
+      "present": "対象のデスクトップに切り替えてウィンドウを前面に出します。",
+      "isCurrent": "終了対象が承認時と同じかを確認します。"
+    }
+  },
+  "window-manager.WindowCloseApproval": {
+    "summary": "保留中の終了承認を再検証し、確定・後処理を行います。",
+    "members": {
+      "validate": "承認が現在の状態でも有効かを検証します。",
+      "commit": "全承認後に確定処理を行い、終了可能かを返します。",
+      "settled": "確定または中止後にリソースを解放します。ウィンドウを閉じたかどうかが引数になります。"
+    }
+  },
+  "filesystem.FileVersion": {
+    "summary": "取得したファイルのサイズ・タイムスタンプ・ハッシュです。"
+  },
+  "filesystem.FileWriteOptions": {
+    "summary": "書き込みの版を指定し、通知を識別します。",
+    "members": {
+      "expectedVersion": "省略時は既存の上書き動作を使います。null は対象の不在を期待します。",
+      "writeId": "成功時の変更通知に含まれます。"
+    }
+  },
+  "filesystem.getFileVersion": {
+    "summary": "同一の File の内容とメタデータから版を求めます。"
+  },
+  "filesystem.sameFileVersion": {
+    "summary": "二つのファイル版の全項目を照合します。"
+  },
+  "dialogs.WindowChoiceOptions": {
+    "summary": "複数の操作とキャンセルを提示するダイアログの設定です。"
+  },
+  "components.IsolatedHtmlPreview": {
+    "summary": "隔離フレーム内に HTML とインライン CSS を表示し、明示指定でスクリプトを実行します。",
+    "members": {
+      "html": "プレビューの原文。",
+      "title": "フレームのアクセシブルネーム。",
+      "allowScripts": "初期値は false です。",
+      "revision": "同じ原文を再読み込みするときに変えます。"
+    }
+  },
+  "components.createLocalHtmlPreview": {
+    "summary": "Core の隔離プレビュー用フレームの表示内容を生成します。"
   }
 }

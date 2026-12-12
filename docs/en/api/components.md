@@ -36,3 +36,34 @@ Each app component is rendered inside `DesktopAppWindow`'s `.window-content` con
 `FileBrowserSidebar` shows drives and favorites and emits `navigate` and `toggle`. Pass `expanded`, `treeRows`, and `treeErrors` from the host’s `useFileBrowser`. Files adds its drive and favorite management in the `drive-heading`, `drive-actions`, and `legacy-favorites` slots.
 
 `FileBrowserEntries` takes `entries`, `selected`, `layout`, `available`, and `loading`, and emits `select` and `activate`. The host owns the selection. All three components are available from the Core layer.
+
+<a id="isolated-html-preview"></a>
+## Isolated HTML preview
+
+IsolatedHtmlPreview renders HTML and inline CSS in an opaque-origin frame. External resource loads, parent and storage access, popups and top-level navigation are blocked. Inline scripts are disabled by default. Change revision to reload the same snapshot.
+
+~~~vue title="guarded-preview.vue" sample="guarded-preview"
+<script setup lang="ts">
+const { windowId } = defineProps<{ windowId: string }>()
+const html = ref('')
+const dialog = useWindowDialog(windowId)
+
+useWindowCloseGuard(windowId, async () => {
+  const snapshot = html.value
+  if (!snapshot) return true
+  const action = await dialog.choose({
+    title: 'Discard the preview?',
+    choices: [{ id: 'discard', label: 'Discard', destructive: true }]
+  })
+  return action === 'discard' && { validate: () => html.value === snapshot }
+})
+</script>
+
+<template>
+  <UTextarea v-model="html" />
+  <IsolatedHtmlPreview
+    :html="html"
+    title="HTML preview"
+  />
+</template>
+~~~

@@ -7,7 +7,7 @@ import type { Intent, IntentRule } from '../../layers/core/app/utils/intent'
 import {
   defaultIntentKey, intentKeys, intentMimeCategory, preferredIntentCandidate, resolveIntentCandidates
 } from '../../layers/core/app/utils/intent'
-import { createLocalHtmlPreview } from '../../layers/browser/app/utils/local-html'
+import { createLocalHtmlPreview } from '../../layers/core/app/utils/local-html'
 
 const rule = (options: Partial<IntentRule> = {}): IntentRule => ({
   actions: ['open'], kind: 'file', window: 'new', ...options
@@ -185,7 +185,7 @@ describe('Intent delivery queues', () => {
 })
 
 it('puts a restrictive policy before the HTML in both preview documents', () => {
-  const preview = createLocalHtmlPreview('<script>document.title="test"</script>')
+  const preview = createLocalHtmlPreview('<script>document.title="test"</script>', true)
   expect(preview.match(/frame-src 'none'/g)).toHaveLength(2)
   expect(preview).toContain('sandbox="allow-scripts"')
   expect(preview).toContain('&lt;script&gt;document.title=&quot;test&quot;&lt;/script&gt;')
@@ -194,7 +194,7 @@ it('puts a restrictive policy before the HTML in both preview documents', () => 
 })
 
 it('locks the WebRTC entry points before running local file scripts', () => {
-  const preview = createLocalHtmlPreview('<script>sample()</script>')
+  const preview = createLocalHtmlPreview('<script>sample()</script>', true)
   const [, source] = /srcdoc="([^"]+)"/.exec(preview) ?? []
   const document = source?.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"')
   const scripts = [...(document ?? '').matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -211,4 +211,10 @@ it('locks the WebRTC entry points before running local file scripts', () => {
     expect(Object.getOwnPropertyDescriptor(previewWindow, name))
       .toMatchObject({ configurable: false, writable: false, value: undefined })
   }
+})
+
+it('disables scripts by default in the shared preview', () => {
+  const preview = createLocalHtmlPreview('<h1>Preview</h1>')
+  expect(preview.match(/script-src 'none'/g)).toHaveLength(2)
+  expect(preview).toContain('sandbox=""')
 })

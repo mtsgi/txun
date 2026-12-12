@@ -43,7 +43,18 @@ function submit(): void {
         :label="request.options.cancelLabel || t('core.desktop.dialog.cancel')"
         @click="dialogs.cancel(request.id)"
       />
+      <template v-if="request.kind === 'choice'">
+        <UButton
+          v-for="choice in request.options.choices"
+          :key="choice.id"
+          type="button"
+          :color="choice.destructive ? 'error' : 'primary'"
+          :label="choice.label"
+          @click="dialogs.submit(request.id, choice.id)"
+        />
+      </template>
       <UButton
+        v-else
         type="submit"
         :color="request.kind === 'confirm' && request.options.destructive ? 'error' : 'primary'"
         class="max-w-full whitespace-normal wrap-anywhere"

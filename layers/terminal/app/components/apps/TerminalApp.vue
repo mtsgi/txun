@@ -193,7 +193,7 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     return t('apps.terminal.notificationSent', { msg })
   },
   exit: async () => {
-    closeWindow(props.windowId)
+    await closeWindow(props.windowId)
     return ''
   },
   apps: async () => {
@@ -252,13 +252,13 @@ const commands = computed<Record<string, CommandHandler>>(() => ({
     }
     const exists = desktopStore.windows.some(w => w.id === target)
     if (exists) {
-      desktopStore.closeWindow(target)
-      return t('apps.terminal.result.kill', { target })
+      const closed = await desktopStore.closeWindow(target)
+      return t(closed ? 'apps.terminal.result.kill' : 'apps.terminal.result.closeCancelled', { target })
     }
     const matchedWindows = desktopStore.windows.filter(w => w.appId === target)
     if (matchedWindows.length > 0) {
-      matchedWindows.forEach(w => desktopStore.closeWindow(w.id))
-      return t('apps.terminal.result.killAll', { target })
+      const closed = await desktopStore.closeWindows(matchedWindows.map(window => window.id))
+      return t(closed ? 'apps.terminal.result.killAll' : 'apps.terminal.result.closeCancelled', { target })
     }
     return t('apps.terminal.error.targetNotFound', { target })
   }
