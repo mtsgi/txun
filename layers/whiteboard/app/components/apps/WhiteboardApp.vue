@@ -5,7 +5,7 @@ const props = defineProps<{ windowId: string }>()
 
 const { t, locale } = useI18n()
 const dialogs = useWindowDialog(props.windowId)
-const { saveState, loadState } = useDesktopStorage()
+const { saveState, loadState } = useAppStorage('whiteboard')
 
 /** ボード背景に使用するプリセット種別 */
 type BoardBackground = 'plain' | 'grid' | 'dots'

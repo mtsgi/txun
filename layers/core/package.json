@@ -11,6 +11,8 @@
     ".": "./nuxt.config.ts",
     "./intent": "./app/utils/intent.ts",
     "./composables/useIntent": "./app/composables/useIntent.ts",
+    "./composables/useAppStorage": "./app/composables/useAppStorage.ts",
+    "./composables/useThumbnail": "./app/composables/useThumbnail.ts",
     "./composables/useAppIntent": "./app/composables/useAppIntent.ts",
     "./composables/useFileDialog": "./app/composables/useFileDialog.ts",
     "./composables/useWindowDialog": "./app/composables/useWindowDialog.ts",
@@ -29,5 +31,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "image-size": "^2.3.0"
   }
 }

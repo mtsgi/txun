@@ -1,13 +1,13 @@
 ---
 id: cookbook/state-persistence
 title: State Persistence
-description: Practical recipe for saving, restoring, and resetting app preferences in IndexedDB via useDesktopStorage.
+description: Practical recipe for saving, restoring, and resetting app preferences in IndexedDB via useAppStorage.
 section: cookbook
 order: 4
 keywords:
   - cookbook
   - persistence
-  - useDesktopStorage
+  - useAppStorage
   - IndexedDB
 ---
 
@@ -33,7 +33,7 @@ const DEFAULT_PREFS: MyAppPreferences = {
 
 /** IndexedDB からアプリ設定を読み込み、更新時に保存するコンポーザブル例。 */
 export function useMyAppPreferences() {
-  const { loadState, saveState, deleteState } = useDesktopStorage()
+  const { loadState, saveState, deleteState } = useAppStorage('my-app')
   const prefs = ref<MyAppPreferences>({ ...DEFAULT_PREFS })
 
   async function restore(): Promise<void> {
@@ -60,5 +60,5 @@ export function useMyAppPreferences() {
 <a id="best-practices"></a>
 ## Best Practices
 
-- Namespace your keys so they never collide with Core keys (`user-settings`, `clipboard-history`, `intent-preferences`).
-- Store user documents and binary assets in the [File System API](../api/filesystem.md#fileref-model) (OPFS) rather than IndexedDB settings.
+- Match the registered app ID and discard stale handles after a clear.
+- Use writeStream for private binaries and the [File System API](../api/filesystem.md#fileref-model) for user-visible documents.

@@ -46,3 +46,9 @@ Normal URL tabs use their existing browsing policy.
 ## License
 
 MIT
+
+## App storage
+
+Bookmarks and browser preferences share the browser data namespace across launches.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

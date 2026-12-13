@@ -27,7 +27,7 @@ keywords:
 
 TxunOS separates structured preferences from user files:
 
-1. **App settings & desktop state**: [`useDesktopStorage`](../api/devices-storage.md#desktop-storage) backed by IndexedDB (`txunos` / `desktop` object store).
+1. **OS desktop state**: [`useDesktopStorage`](../api/devices-storage.md#desktop-storage) backed by IndexedDB (`txunos` / `desktop` object store).
 2. **User files & external directories**: [`useFileSystem`](../api/filesystem.md#fileref-model) combining built-in OPFS drives with File System Access API mounts. Every file operation addresses targets explicitly via `FileRef` (`{ mountId, path }`) and serializes mutations with Web Locks.
 
 <a id="intent-broker"></a>
@@ -42,7 +42,9 @@ Inter-app invocation is decoupled through the [Intent System](../api/intent.md#u
 <a id="offline-and-sw"></a>
 ## Service Worker & Developer Docs Cache Isolation
 
-The OS shell Service Worker (`public/sw.js`) caches the app shell and `/_nuxt/` bundles per registration scope (`txunos:<encodedScope>:v2`). Developer Docs fetches its extensionless assets outside that cache, verifies the byte count and SHA-256, and replaces its complete bilingual bundle in one IndexedDB transaction scoped by the app base path.
+The OS shell Service Worker (`public/sw.js`) caches the app shell and `/_nuxt/` bundles per registration scope (`txunos:<encodedScope>:v2`). Developer Docs fetches its extensionless assets outside that cache, verifies the byte count and SHA-256, and replaces its complete bilingual bundle using a private OPFS file and an atomic IndexedDB pointer per base path.
 
 > [!IMPORTANT]
 > The **Offline Ready** badge is displayed only after Developer Docs verifies both (1) complete atomic commit of all documentation assets and (2) an active Service Worker with the app shell HTML and required JS/CSS bundles persisted in Cache Storage. In standalone layer hosts without a Service Worker, Developer Docs works smoothly in **Online mode** without falsely claiming offline readiness.
+
+[useAppStorage](./gallery.md#contract) isolates application data and caches.

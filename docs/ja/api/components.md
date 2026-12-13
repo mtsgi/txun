@@ -33,7 +33,7 @@ keywords:
 
 `FileBrowserToolbar` は `current` と履歴の有無を受け取り、`navigate`・`back`・`forward`・`up`・`refresh` を通知します。表示・検索・並び替えは `layout`・`search`・`recursive`・`sort` のモデルで接続し、`leading` と `actions` に独自の操作を差し込めます。
 
-`FileBrowserSidebar` はドライブとお気に入りを表示し、`navigate` と `toggle` を通知します。`expanded`、`treeRows`、`treeErrors` は呼び出し元の `useFileBrowser` から渡します。Files は `drive-heading`・`drive-actions`・`legacy-favorites` に管理操作を追加しています。
+`FileBrowserSidebar` はドライブとお気に入りを表示し、`navigate` と `toggle` を通知します。`expanded`、`treeRows`、`treeErrors` は呼び出し元の `useFileBrowser` から渡します。Files は `drive-heading`・`drive-actions` に管理操作を追加しています。
 
 `FileBrowserEntries` は `entries`、`selected`、`layout`、`available`、`loading` を受け取り、`select` と `activate` を通知します。選択状態はホストが管理します。各コンポーネントは Core Layer で利用できます。
 
@@ -41,6 +41,8 @@ keywords:
 ## 隔離 HTML プレビュー
 
 IsolatedHtmlPreview は不透明オリジンのフレームに HTML とインライン CSS を表示します。外部取得、親ページ・ストレージへのアクセス、ポップアップ、トップレベル遷移は遮断します。インラインスクリプトは既定で無効です。同じ原文を再読み込みするには revision を変更します。
+
+設定からのデータ削除でも useWindowCloseGuard が呼ばれます。終了準備中に保存とチェックポイントを完了し、失敗やキャンセルでは false を返してください。全ウィンドウ終了後の削除段階には書き込めません。[アプリストレージの契約](devices-storage.md#desktop-storage)も参照してください。
 
 ~~~vue title="guarded-preview.vue" sample="guarded-preview"
 <script setup lang="ts">

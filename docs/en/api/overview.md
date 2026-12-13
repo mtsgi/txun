@@ -41,5 +41,5 @@ import type { FileRef } from '@txun/core/stores/filesystem'
 - [Intent System](./intent.md#url-patterns) — `useIntent`, `useAppIntent`, `useIntentStore`, `IntentRule`, `IntentUrlCondition`
 - [Dialogs](./dialogs.md#window-dialog) — `useWindowDialog`, `useFileDialog`, dialog stores & option types
 - [Notifications & Clipboard](./notifications-clipboard.md#notifications) — `useDesktopNotification`, `useClipboard`, `useClipboardStore`
-- [Devices & State Persistence](./devices-storage.md#desktop-storage) — `useDesktopStorage`, `useDeviceStore`, `useCameraStore`, `usePwaInstall`
+- [Devices & State Persistence](./devices-storage.md#desktop-storage) — `useAppStorage`, `useDeviceStore`, `useCameraStore`, `usePwaInstall`
 - [Shared Components](./components.md#desktop-shell) — `DesktopShell`, `DesktopAppWindow`, `DesktopWindowDialog`, `DesktopFileDialog`, `DesktopIntentChooser`, and more

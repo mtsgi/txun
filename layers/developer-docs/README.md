@@ -12,3 +12,9 @@ that caches its shell. The TxunOS distribution provides that integration.
 The npm registry's Core 1.0.0 predates the Intent APIs used by this layer.
 See the repository's Developer Docs contribution guide for packaging and
 verification instructions.
+
+## App storage
+
+Verified bundles use the developer-docs data namespace and private OPFS files. Clearing data removes saved editions. The shell cache remains available.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

@@ -30,6 +30,22 @@ const activeTab = ref('appearance')
 /** モバイル時の選択セクション（null = リスト表示） */
 const activeSection = ref<string | null>(null)
 
+const fs = useFileSystem()
+const dialog = useWindowDialog(props.windowId)
+useAppIntent(props.windowId, async ({ action, items }, signal) => {
+  const item = items[0]
+  if (action !== 'wallpaper' || item?.kind !== 'file') return
+  activeTab.value = activeSection.value = 'wallpaper'
+  if (!(await dialog.confirm({ title: t('apps.settings.wallpaper'), description: item.ref.path }))) return
+  const file = await fs.readFileBlob(item.ref)
+  if (!file.type.startsWith('image/')) throw new Error('Unsupported image')
+  const reader = new FileReader()
+  reader.onload = () => {
+    if (!signal.aborted && typeof reader.result === 'string') store.setWallpaper(reader.result)
+  }
+  reader.readAsDataURL(file)
+})
+
 const tabs = computed(() => [
   { label: t('apps.settings.appearance'), icon: 'i-lucide-palette', value: 'appearance', slot: 'appearance' },
   { label: t('apps.settings.wallpaper'), icon: 'i-lucide-image', value: 'wallpaper', slot: 'wallpaper' },
@@ -37,7 +53,7 @@ const tabs = computed(() => [
   { label: t('apps.settings.languageAndTime'), icon: 'i-lucide-globe', value: 'language', slot: 'language' },
   { label: t('apps.settings.taskbar'), icon: 'i-lucide-panel-bottom', value: 'taskbar', slot: 'taskbar' },
   { label: t('apps.settings.shortcuts'), icon: 'i-lucide-keyboard', value: 'shortcuts', slot: 'shortcuts' },
-  { label: t('apps.settings.intent.title'), icon: 'i-lucide-file-cog', value: 'default-apps', slot: 'default-apps' },
+  { label: t('apps.settings.applications'), icon: 'i-lucide-file-cog', value: 'default-apps', slot: 'default-apps' },
   { label: t('apps.settings.filesystem'), icon: 'i-lucide-folder-tree', value: 'filesystem', slot: 'filesystem' },
   { label: t('apps.settings.device'), icon: 'i-lucide-cpu', value: 'device', slot: 'device' },
   { label: t('apps.settings.about'), icon: 'i-lucide-info', value: 'about', slot: 'about' }
@@ -69,7 +85,11 @@ watch(
       v-model="activeTab"
       orientation="vertical"
       :items="tabs"
-      :ui="{ root: 'h-full items-stretch', list: 'border-r border-(--ui-border) w-40 justify-start', content: 'flex-1 overflow-y-auto' }"
+      :ui="{
+        root: 'h-full items-stretch',
+        list: 'border-r border-(--ui-border) w-40 justify-start',
+        content: 'flex-1 overflow-y-auto'
+      }"
     >
       <template #appearance>
         <SettingsAppearance />
@@ -90,7 +110,10 @@ watch(
         <SettingsShortcuts />
       </template>
       <template #default-apps>
-        <SettingsDefaultApps :window-id="props.windowId" />
+        <SettingsApps
+          :defaults="currentWindow?.args?.tab === 'default-apps'"
+          :window-id="props.windowId"
+        />
       </template>
       <template #filesystem>
         <SettingsFileSystem :window-id="props.windowId" />
@@ -144,9 +167,7 @@ watch(
               size="sm"
               @click="activeSection = null"
             />
-            <span class="detail-title">{{
-              tabs.find(t => t.slot === activeSection)?.label
-            }}</span>
+            <span class="detail-title">{{ tabs.find((t) => t.slot === activeSection)?.label }}</span>
           </div>
           <div class="mobile-detail-content">
             <SettingsAppearance v-if="activeSection === 'appearance'" />
@@ -158,8 +179,9 @@ watch(
             <SettingsLanguage v-else-if="activeSection === 'language'" />
             <SettingsTaskbar v-else-if="activeSection === 'taskbar'" />
             <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
-            <SettingsDefaultApps
+            <SettingsApps
               v-else-if="activeSection === 'default-apps'"
+              :defaults="currentWindow?.args?.tab === 'default-apps'"
               :window-id="props.windowId"
             />
             <SettingsFileSystem
@@ -246,7 +268,9 @@ watch(
 // SP スライドアニメーション
 .section-slide-enter-active,
 .section-slide-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
   position: absolute;
   width: 100%;
 }

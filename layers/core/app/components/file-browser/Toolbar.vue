@@ -36,8 +36,14 @@ const sortItems: { value: FileBrowserSort, key: string }[] = [
   { value: 'size', key: 'sizeDesc' },
   { value: 'modified', key: 'modifiedDesc' }
 ]
+const previews = useFilePreviews()
 const options = computed(() => [
   [{
+    label: t('core.desktop.fileBrowser.thumbnails'),
+    type: 'checkbox' as const,
+    checked: previews.value,
+    onUpdateChecked: (value: boolean) => { previews.value = value }
+  }, {
     label: t('core.desktop.fileBrowser.recursiveSearch'),
     type: 'checkbox' as const,
     checked: recursive.value,

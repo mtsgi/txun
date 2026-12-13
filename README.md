@@ -10,6 +10,12 @@
 
 ![TxunOS](./public/banner.png)
 
+## 更新前の重要なお知らせ
+
+**更新前に旧版で未保存原稿をドライブに保存してください。** アプリストレージの刷新に伴い、旧版のアプリ設定・履歴・ブックマーク・Files のお気に入り・予定・付箋・ホワイトボード・Text Editor の未保存原稿と復元セッション・Developer Docs の保存文書・アプリキャッシュを一度だけ初期化します。内蔵ドライブと実ファイル、外部マウント登録、OS 共通設定、Intent と既定アプリ、仮想デスクトップは保持されます。
+
+Save drafts to a drive before upgrading. This release resets old app-specific data and caches once, including unsaved drafts. Drive files, mounts and OS preferences are preserved. [日本語](docs/ja/guide/gallery.md) · [English](docs/en/guide/gallery.md)
+
 ## 開発者ドキュメント
 
 TxunOS のランチャーから Developer Docs を起動できます。原本は [日本語](docs/ja/guide/getting-started.md) と [English](docs/en/guide/getting-started.md) で閲覧できます。
@@ -50,6 +56,7 @@ TxunOS は以下の npm パッケージ単位で利用できます。
 | `@txun/music-player` | ミュージックプレイヤー |
 | `@txun/video-player` | ビデオプレイヤー |
 | `@txun/whiteboard` | ホワイトボード |
+| `@txun/gallery` | 写真と動画のライブラリ |
 | `@txun/image-viewer` | 画像ビューア |
 | `@txun/sticky-notes` | スティッキーノート |
 | `@txun/dev-tools` | 開発者向けツール |
@@ -100,6 +107,7 @@ export default defineNuxtConfig({
     '@txun/calculator',
     '@txun/calendar',
     '@txun/clock',
+    '@txun/gallery',
     '@txun/image-viewer',
     '@txun/sticky-notes',
     '@txun/camera',
@@ -208,6 +216,7 @@ txunos/
 │   ├── dev-tools/
 │   ├── file-manager/
 │   ├── git-viewer/
+│   ├── gallery/
 │   ├── image-viewer/
 │   ├── minesweeper/
 │   ├── music-player/
@@ -249,7 +258,9 @@ txunos/
 | `useVirtualDesktop` | 仮想デスクトップ操作・Overview 開閉制御 |
 | `useShortcuts` | OS ショートカット管理・キーマッピング |
 | `useClipboardStore` | クリップボード履歴の保持・コピー/ペースト・ネイティブ連携 |
-| `useDesktopStorage` | IndexedDB 保存・復元 |
+| `useDesktopStorage` | OS 共通状態の保存・復元 |
+| `useAppStorage` | アプリ別の IndexedDB・OPFS |
+| `useThumbnail` | 共通の縮小画像・動画フレーム |
 | `useFileSystem` | File System Access API のマウント管理と共通ファイル操作 |
 
 ### レスポンシブ & UI 設計方針

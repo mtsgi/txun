@@ -2,7 +2,7 @@
 defineProps<{ windowId: string }>()
 
 const { t } = useI18n()
-const { saveState, loadState } = useDesktopStorage()
+const { saveState, loadState } = useAppStorage('sticky-notes')
 
 /** メモのカラー定義 */
 type NoteColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple'

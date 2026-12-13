@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { useDesktopStorage } from '../composables/useDesktopStorage'
+import { useAppStorage } from '../composables/useAppStorage'
 
 export type ClipboardType = 'text' | 'image' | 'files' | 'html'
 
@@ -128,7 +128,7 @@ export const useClipboardStore = defineStore('clipboard', {
     async restoreFromStorage(): Promise<void> {
       if (this.isRestored) return
       try {
-        const storage = useDesktopStorage()
+        const storage = useAppStorage('clipboard')
         const saved = await storage.loadState<ClipboardEntry[]>(STORAGE_KEY)
         if (Array.isArray(saved)) {
           this.history = saved
@@ -145,7 +145,7 @@ export const useClipboardStore = defineStore('clipboard', {
      */
     async persistToStorage(): Promise<void> {
       try {
-        const storage = useDesktopStorage()
+        const storage = useAppStorage('clipboard')
         // 画像などのサイズ肥大化を抑えるため、最大履歴数分のプレーンオブジェクトを保存
         const toSave = this.history.slice(0, this.maxHistory)
         await storage.saveState(STORAGE_KEY, toSave)

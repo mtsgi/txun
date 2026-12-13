@@ -1,4 +1,4 @@
-import { useDesktopStorage } from './useDesktopStorage'
+import { useAppStorage } from './useAppStorage'
 
 export interface CalendarEvent {
   id: string
@@ -10,13 +10,13 @@ export interface CalendarEvent {
 const STORAGE_KEY = 'calendar-events'
 
 export function useCalendarEvents() {
-  const { saveState, loadState } = useDesktopStorage()
+  const storage = () => useAppStorage('calendar')
   const events = useState<CalendarEvent[]>('calendar-events-state', () => [])
   const isLoaded = useState<boolean>('calendar-events-loaded', () => false)
 
   async function loadEvents(): Promise<CalendarEvent[]> {
     if (isLoaded.value) return events.value
-    const saved = await loadState<CalendarEvent[]>(STORAGE_KEY)
+    const saved = await storage().loadState<CalendarEvent[]>(STORAGE_KEY)
     if (Array.isArray(saved)) {
       events.value = saved
     }
@@ -25,7 +25,7 @@ export function useCalendarEvents() {
   }
 
   async function persistEvents(): Promise<void> {
-    await saveState(STORAGE_KEY, events.value)
+    await storage().saveState(STORAGE_KEY, events.value)
   }
 
   async function addEvent(event: Omit<CalendarEvent, 'id'> & { id?: string }): Promise<CalendarEvent> {

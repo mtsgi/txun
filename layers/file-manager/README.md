@@ -39,3 +39,9 @@ Use the transfer menu to import files or a folder, paste files across drives, or
 ## License
 
 MIT
+
+## App storage
+
+Grid and list views use virtual rows and shared thumbnails. Toggle previews in sort options. Favorites and the preview setting belong to file-manager data.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

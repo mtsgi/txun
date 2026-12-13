@@ -9,7 +9,7 @@ defineProps<{
 const { t } = useI18n()
 const screenTimeStore = useScreenTimeStore()
 const desktopStore = useDesktopStore()
-const { saveState } = useDesktopStorage()
+const { saveState } = useAppStorage('screen-time')
 
 // ---- タブ ----
 type Tab = 'today' | 'week' | 'limits' | 'settings'

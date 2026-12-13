@@ -1,3 +1,4 @@
+import { name as packageName, version } from '../../package.json'
 import { todayDateKey, type DailyRecord } from '../stores/screenTime'
 
 export default defineNuxtPlugin((nuxtApp) => {
@@ -7,6 +8,13 @@ export default defineNuxtPlugin((nuxtApp) => {
   // アプリ登録
   desktopStore.registerApp({
     id: 'screen-time',
+    package: { name: packageName, version },
+    description: { ja: '利用時間と制限を管理する', en: 'Track usage and set limits' },
+    developer: 'mtsgi',
+    license: 'MIT',
+    repository: 'https://github.com/mtsgi/txun',
+    website: 'https://mtsgi.github.io/txun/',
+    documentation: 'txun://docs/',
     name: 'Screen Time',
     nameKey: 'apps.screenTime.name',
     icon: 'i-lucide-activity',
@@ -22,8 +30,11 @@ export default defineNuxtPlugin((nuxtApp) => {
     nuxtApp.runWithContext(() => {
       const toast = useToast()
       const { lastNotificationEvent } = useDesktopNotification()
-      const { saveState, loadState } = useDesktopStorage()
+      const { loadState } = useAppStorage('screen-time')
 
+      onStorageClear((id, area) => {
+        if (id === 'screen-time' && area === 'data') screenTimeStore.$reset()
+      })
       // IndexedDB から前回の記録を復元する
       loadState<{ days: unknown, limits: unknown, trackingEnabled: unknown }>('screen-time')
         .then((saved) => {
@@ -108,7 +119,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
       // 1 分ごとに IndexedDB へ保存する
       setInterval(() => {
-        saveState('screen-time', {
+        useAppStorage('screen-time').saveState('screen-time', {
           days: screenTimeStore.days,
           limits: screenTimeStore.limits,
           trackingEnabled: screenTimeStore.trackingEnabled

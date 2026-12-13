@@ -5,7 +5,7 @@ import type { FileBrowserLayout } from '../../composables/useFileBrowser'
 import { fileRefKey as keyFor } from '../../composables/useFileBrowser'
 import { formatFileSize, getFileIcon, getFileTypeName } from '../../utils/file-browser'
 
-defineProps<{
+const props = defineProps<{
   entries: readonly FileSystemEntry[]
   selected: ReadonlySet<string>
   layout: FileBrowserLayout
@@ -22,10 +22,67 @@ const emit = defineEmits<{
 }>()
 const ContextMenu = resolveComponent('UContextMenu')
 const { t } = useI18n()
+const previews = useFilePreviews()
+const viewport = ref<HTMLElement>()
+const width = ref(480)
+const height = ref(480)
+const top = ref(0)
+const columns = computed(() => (props.layout === 'list' ? 1 : Math.max(1, Math.floor((width.value + 12) / 100))))
+const pitch = computed(() => (props.layout === 'list' ? 38 : 96))
+const first = computed(() => Math.max(0, Math.floor(top.value / pitch.value) - 2))
+const total = computed(() => Math.ceil(props.entries.length / columns.value))
+const end = computed(() => Math.min(total.value, first.value + Math.ceil(height.value / pitch.value) + 5))
+const shown = computed(() => props.entries.slice(first.value * columns.value, end.value * columns.value))
+const before = computed(() => first.value * pitch.value)
+const after = computed(() => (total.value - end.value) * pitch.value)
+function scroll() {
+  top.value = viewport.value?.scrollTop ?? 0
+}
+function keydown(e: KeyboardEvent) {
+  if (!viewport.value || !(e.target instanceof HTMLElement)) return
+  const delta: Record<string, number> = { ArrowDown: columns.value, ArrowUp: -columns.value, ArrowLeft: -1, ArrowRight: 1 }
+  const step = delta[e.key]
+  if (!step) return
+  const nodes = () => Array.from(viewport.value!.querySelectorAll<HTMLElement>('.grid-item,tr[tabindex]'))
+  const i = nodes().indexOf(e.target)
+  if (i < 0) return
+  e.preventDefault()
+  const next = Math.max(0, Math.min(props.entries.length - 1, first.value * columns.value + i + step))
+  const y = Math.floor(next / columns.value) * pitch.value
+  if (y < top.value || y + pitch.value > top.value + height.value) {
+    viewport.value.scrollTop = Math.max(0, y - height.value / 2)
+    scroll()
+  }
+  nextTick(() => nodes()[next - first.value * columns.value]?.focus())
+}
+onMounted(() => {
+  const target = viewport.value!
+  const observer = new ResizeObserver(() => {
+    width.value = target.clientWidth || 480
+    height.value = target.clientHeight || 480
+    scroll()
+  })
+  observer.observe(target)
+  onBeforeUnmount(() => observer.disconnect())
+})
+watch(
+  () => [props.layout, props.entries],
+  () => {
+    if (viewport.value && (before.value >= total.value * pitch.value || !top.value)) {
+      viewport.value.scrollTop = 0
+      scroll()
+    }
+  }
+)
 </script>
 
 <template>
-  <div class="browser-entries">
+  <div
+    ref="viewport"
+    class="browser-entries"
+    @scroll="scroll"
+    @keydown="keydown"
+  >
     <!-- Loading state -->
     <div
       v-if="loading"
@@ -54,10 +111,15 @@ const { t } = useI18n()
     <div
       v-else-if="available && layout === 'grid'"
       class="grid-view"
+      :style="{
+        paddingTop: before + 'px',
+        paddingBottom: after + 'px',
+        gridTemplateColumns: `repeat(${columns},minmax(0,1fr))`
+      }"
     >
       <component
         :is="entryMenu ? ContextMenu : 'div'"
-        v-for="entry in entries"
+        v-for="entry in shown"
         :key="keyFor(entry)"
         v-bind="entryMenu ? { items: entryMenu(entry) } : {}"
       >
@@ -72,10 +134,15 @@ const { t } = useI18n()
           @keydown.enter.prevent="emit('activate', entry)"
         >
           <div class="icon-container">
-            <UIcon
-              :name="getFileIcon(entry)"
-              :class="['file-icon', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-            />
+            <MediaThumbnail
+              :entry="entry"
+              :enabled="previews"
+            >
+              <UIcon
+                :name="getFileIcon(entry)"
+                :class="['file-icon', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
+              />
+            </MediaThumbnail>
             <UIcon
               v-if="favorite?.(entry)"
               name="i-lucide-star"
@@ -106,7 +173,11 @@ const { t } = useI18n()
         </thead>
         <tbody>
           <tr
-            v-for="entry in entries"
+            v-if="before"
+            :style="{ height: before + 'px' }"
+          />
+          <tr
+            v-for="entry in shown"
             :key="keyFor(entry)"
             :class="{ selected: selected.has(keyFor(entry)) }"
             tabindex="0"
@@ -123,10 +194,15 @@ const { t } = useI18n()
                 v-bind="entryMenu ? { items: entryMenu(entry) } : {}"
               >
                 <div class="name-cell">
-                  <UIcon
-                    :name="getFileIcon(entry)"
-                    :class="['file-icon-mini', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
-                  />
+                  <MediaThumbnail
+                    :entry="entry"
+                    :enabled="previews"
+                  >
+                    <UIcon
+                      :name="getFileIcon(entry)"
+                      :class="['file-icon-mini', entry.kind === 'directory' ? 'icon-dir' : 'icon-file']"
+                    />
+                  </MediaThumbnail>
                   <span
                     class="item-name"
                     :title="entry.name"
@@ -140,9 +216,15 @@ const { t } = useI18n()
               </component>
             </td>
             <td>{{ entry.kind === 'directory' ? '-' : formatFileSize(entry.size ?? 0) }}</td>
-            <td>{{ entry.kind === 'directory' ? t('core.desktop.fileBrowser.propKindDir') : getFileTypeName(entry.path) }}</td>
+            <td>
+              {{ entry.kind === 'directory' ? t('core.desktop.fileBrowser.propKindDir') : getFileTypeName(entry.path) }}
+            </td>
             <td>{{ entry.lastModified ? new Date(entry.lastModified).toLocaleString() : '-' }}</td>
           </tr>
+          <tr
+            v-if="after"
+            :style="{ height: after + 'px' }"
+          />
         </tbody>
       </table>
     </div>
@@ -150,9 +232,46 @@ const { t } = useI18n()
 </template>
 
 <style lang="scss" scoped>
-.browser-entries { position: relative; min-height: 5rem; min-width: 0; }
-.grid-item { width: 100%; }
-.grid-item:focus-visible, tr:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
+.browser-entries {
+  height: 100%;
+  overflow: auto;
+  overflow-anchor: none;
+  position: relative;
+  min-height: 5rem;
+  min-width: 0;
+}
+.grid-item {
+  width: 100%;
+  height: 84px;
+}
+.grid-view {
+  grid-auto-rows: 84px;
+}
+.grid-view .media-thumbnail {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+}
+.list-view .media-thumbnail {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+}
+.list-view small {
+  display: none;
+}
+tr[tabindex] {
+  height: 38px;
+}
+td {
+  white-space: nowrap;
+}
+
+.grid-item:focus-visible,
+tr:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
 .loading-overlay {
   display: flex;
   flex-direction: column;
@@ -173,7 +292,9 @@ const { t } = useI18n()
 }
 
 @keyframes spin {
-  100% { transform: rotate(360deg); }
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
 // Empty State
@@ -198,7 +319,7 @@ const { t } = useI18n()
 .grid-view {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
-  gap: 0.75rem;
+  gap: 12px;
 
   .grid-item {
     display: flex;
@@ -271,7 +392,7 @@ const { t } = useI18n()
   border: 1px solid var(--ui-border);
   border-radius: 0.375rem;
   background: var(--ui-bg);
-  overflow-y: auto;
+  overflow: visible;
   flex: 1;
   min-height: 0;
 
@@ -281,7 +402,8 @@ const { t } = useI18n()
     font-size: 0.75rem;
     text-align: left;
 
-    th, td {
+    th,
+    td {
       padding: 0.5rem 0.75rem;
       border-bottom: 1px solid var(--ui-border);
     }

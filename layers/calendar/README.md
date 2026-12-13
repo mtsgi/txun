@@ -32,3 +32,9 @@ export default defineNuxtConfig({
 ## License
 
 MIT
+
+## App storage
+
+Events use the calendar data namespace.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

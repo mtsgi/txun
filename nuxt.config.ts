@@ -15,6 +15,7 @@ export default defineNuxtConfig({
     'layers/clock',
     'layers/dev-tools',
     'layers/image-viewer',
+    'layers/gallery',
     'layers/minesweeper',
     'layers/sticky-notes',
     'layers/camera',

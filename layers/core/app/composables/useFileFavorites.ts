@@ -11,30 +11,19 @@ export function sameFileRef(a: FileRef, b: FileRef): boolean {
 /** Files とファイルダイアログで参照するお気に入り。 */
 export function useFileFavorites() {
   const favorites = useState<FileRef[]>('file-favorites', () => [])
-  const legacy = useState<string[]>('legacy-file-favorites', () => [])
   const loaded = useState('file-favorites-loaded', () => false)
 
-  function load(): void {
+  async function load() {
     if (loaded.value) return
     loaded.value = true
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const { entries, unassigned } = JSON.parse(saved)
-        favorites.value = entries
-        legacy.value = unassigned
-        return
-      }
-      const old = localStorage.getItem('file-manager-favorites')
-      legacy.value = old ? (JSON.parse(old) as unknown[]).filter((value): value is string => typeof value === 'string') : []
-      favorites.value = old ? [] : [{ mountId: DEFAULT_MOUNT_ID, path: '/' }]
-    } catch {
-      // 読み取れない設定は保存済みのまま保持する。
-    }
+    const saved = await useAppStorage('file-manager')
+      .loadState<FileRef[]>(STORAGE_KEY)
+      .catch(() => null)
+    if (loaded.value && !favorites.value.length) favorites.value = saved ?? [{ mountId: DEFAULT_MOUNT_ID, path: '/' }]
   }
 
-  function save(): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ entries: favorites.value, unassigned: legacy.value }))
+  function save() {
+    void useAppStorage('file-manager').saveState(STORAGE_KEY, favorites.value).catch(console.error)
   }
 
   function toggle(target: FileRef): void {
@@ -46,11 +35,30 @@ export function useFileFavorites() {
     save()
   }
 
-  function assign(target: FileRef): void {
-    if (!favorites.value.some(item => sameFileRef(item, target))) favorites.value.push(target)
-    legacy.value = legacy.value.filter(path => path !== target.path)
-    save()
-  }
+  return { favorites, load, toggle }
+}
 
-  return { favorites, legacy, load, toggle, assign }
+/** Files と共通ダイアログでサムネイル設定を共有する。 */
+export function useFilePreviews() {
+  const enabled = useState('file-previews', () => true)
+  const ready = useState('file-previews-ready', () => false)
+  if (!ready.value) {
+    ready.value = true
+    void useAppStorage('file-manager')
+      .loadState<boolean>('previews')
+      .then((value) => {
+        enabled.value = value ?? true
+      })
+      .catch(() => {})
+    onStorageClear((id, area) => {
+      if (id === 'file-manager' && area === 'data') enabled.value = true
+    })
+  }
+  return computed({
+    get: () => enabled.value,
+    set: (value: boolean) => {
+      enabled.value = value
+      void useAppStorage('file-manager').saveState('previews', value).catch(console.error)
+    }
+  })
 }

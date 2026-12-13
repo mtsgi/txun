@@ -59,8 +59,6 @@
       "errorGeneric": "ファイル操作中にエラーが発生しました",
       "newTab": "新しいタブ",
       "toggleTree": "「{name}」の階層を開閉",
-      "assignFavorite": "「{path}」を「{drive}」のお気に入りとして割り当てますか？",
-      "legacyFavorite": "以前のお気に入りを現在のドライブに割り当てる",
       "transferMenu": "インポート・エクスポート・貼り付け",
       "importFiles": "ファイルをインポート",
       "importFolder": "フォルダをインポート",

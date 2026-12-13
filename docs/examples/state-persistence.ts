@@ -15,7 +15,7 @@ const DEFAULT_PREFS: MyAppPreferences = {
 
 /** IndexedDB からアプリ設定を読み込み、更新時に保存するコンポーザブル例。 */
 export function useMyAppPreferences() {
-  const { loadState, saveState, deleteState } = useDesktopStorage()
+  const { loadState, saveState, deleteState } = useAppStorage('my-app')
   const prefs = ref<MyAppPreferences>({ ...DEFAULT_PREFS })
 
   async function restore(): Promise<void> {

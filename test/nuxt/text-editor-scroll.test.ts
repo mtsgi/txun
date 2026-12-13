@@ -11,7 +11,7 @@ it('checkpoints scroll-only changes independently, including positions captured 
   vi.stubGlobal('indexedDB', storage)
   const write = vi.spyOn(IDBObjectStore.prototype, 'put')
   const snapshots = () => write.mock.calls
-    .map(args => args[0] as EditorSession)
+    .map(args => (args[0] as { value: EditorSession }).value)
     .filter(record => record.schema === 1)
   const filesystem = useFileSystemStore()
   vi.spyOn(filesystem, 'restoreMounts').mockResolvedValue()

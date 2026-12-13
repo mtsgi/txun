@@ -45,3 +45,9 @@ const url = await cameraStore.capturePhoto()
 ## ライセンス
 
 [MIT](./LICENSE)
+
+## App storage
+
+Photos and video recordings save to Pictures/Camera and Videos/Camera by default. Choose other folders, open the latest capture via Intent or retry and download failed saves.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

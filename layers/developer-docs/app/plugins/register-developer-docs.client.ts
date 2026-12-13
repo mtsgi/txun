@@ -1,3 +1,4 @@
+import { name as packageName, version } from '../../package.json'
 import DeveloperDocsApp from '../components/apps/DeveloperDocsApp.vue'
 
 export default defineNuxtPlugin((nuxtApp) => {
@@ -5,6 +6,10 @@ export default defineNuxtPlugin((nuxtApp) => {
   nuxtApp.vueApp.component('AppsDeveloperDocsApp', DeveloperDocsApp)
   useDesktopStore().registerApp({
     id: 'developer-docs',
+    package: { name: packageName, version },
+    description: { ja: 'APIとガイドをオフラインで読む', en: 'Read offline guides and API references' },
+    developer: 'mtsgi', license: 'MIT', repository: 'https://github.com/mtsgi/txun',
+    website: 'https://mtsgi.github.io/txun/', documentation: 'txun://docs/',
     name: 'Developer Docs',
     nameKey: 'apps.developerDocs.name',
     icon: 'i-lucide-book-open',

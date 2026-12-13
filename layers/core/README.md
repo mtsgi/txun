@@ -89,3 +89,11 @@ per input item. App-specific work, including file changes, stays with the receiv
 ## License
 
 MIT
+
+## App storage
+
+Use `useAppStorage(appId, area)` for private data or cache. Use `useThumbnail()` with an AbortSignal for bounded, shared previews. AppMeta accepts localized descriptions, package identity and project links. Keep OS state and drive files separate.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)
+
+Keep the original storage handle for each async operation. On AbortError discard obsolete results. Use onStorageClear to cancel pending work and reset runtime state. Preview workers share an estimated 160 MiB decode budget. The fallback processes one image of at most 2 MP and 4 MiB.

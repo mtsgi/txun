@@ -38,3 +38,9 @@ See the [English guide](../../docs/en/guide/text-editor.md) and [Japanese guide]
 ## License
 
 MIT
+
+## App storage
+
+Preferences and recovery checkpoints use the text-editor data namespace. Save drafts before upgrading. Clearing app data removes checkpoints after the close guards approve.
+
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)

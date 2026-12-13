@@ -172,6 +172,9 @@
         "en": "IndexedDB persistence storage, Bluetooth/HID/Serial/Gamepad and camera device stores, and PWA install integration."
       },
       "symbols": [
+        { "name": "useAppStorage", "kind": "composable", "file": "layers/core/app/composables/useAppStorage.ts" },
+        { "name": "onStorageClear", "kind": "function", "file": "layers/core/app/composables/useAppStorage.ts" },
+        { "name": "useThumbnail", "kind": "composable", "file": "layers/core/app/composables/useThumbnail.ts" },
         { "name": "useDesktopStorage", "kind": "composable", "file": "layers/core/app/composables/useDesktopStorage.ts" },
         { "name": "useDeviceStore", "kind": "store", "file": "layers/core/app/stores/device.ts" },
         { "name": "BluetoothDeviceMeta", "kind": "interface", "file": "layers/core/app/stores/device.ts" },
