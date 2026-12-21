@@ -18,6 +18,10 @@ export interface WindowState {
   nameKey?: string
   /** アイコンクラス名 */
   icon: string
+  /** ウィンドウアイコン（画像 Data URL 等。未指定時は icon を使用） */
+  iconUrl?: string
+  /** ウィンドウアクセント色（検証済み hex カラー） */
+  themeColor?: string
   /** 左端の X 座標（px） */
   x: number
   /** 上端の Y 座標（px） */
@@ -49,7 +53,6 @@ export interface VirtualDesktop {
   name: string
 }
 
-/** アプリの登録情報を表すインターフェース */
 /**
  * アプリアイコン背景色に使用できる Tailwind カラー名
  * main.css の @theme static に対応する変数を宣言済みの色のみ指定可能
@@ -61,6 +64,56 @@ export type AppIconColor
     | 'pink' | 'rose'
     | 'slate' | 'gray' | 'zinc' | 'neutral' | 'stone'
 
+/** 設定画面等で表示するアプリ・サイト権限の状態サマリー。 */
+export interface AppPermissionSummary {
+  key: string
+  label: Partial<Record<'en' | 'ja', string>>
+  status: 'allowed' | 'blocked' | 'unavailable' | 'host-required'
+  detail?: Partial<Record<'en' | 'ja', string>>
+}
+
+/** アプリが管理する追加の分離ストレージ領域（未登録サイトや解除後保持データ等）。 */
+export interface AppExtraStorageScope {
+  id: string
+  storageKey: string
+  label: string
+  bytes: number
+  clear?: (desktop: ReturnType<typeof useDesktopStore>) => Promise<boolean>
+}
+
+/** 動的アプリや共有ストレージを持つアプリが宣言する管理契約。 */
+export interface AppStorageDescriptor {
+  /** 重複計上防止・排他制御に使う正規化ストレージキー。 */
+  storageKey?: string
+  /** 他アプリと領域を共有しているか。 */
+  shared?: boolean
+  /** 共有先・管理制約の補足説明。 */
+  sharedDescription?: Partial<Record<'en' | 'ja', string>>
+  /** データ削除時の確認文言。 */
+  clearWarning?: Partial<Record<'en' | 'ja', string>>
+  /** データ領域の論理サイズ計測。 */
+  measureData?: () => Promise<number>
+  /** キャッシュ領域の論理サイズ計測。 */
+  measureCache?: () => Promise<number>
+  /** カスタムデータ削除（終了ガード・タブ間排他を含む）。 */
+  clearData?: (desktop: ReturnType<typeof useDesktopStore>) => Promise<boolean>
+  /** カスタムキャッシュ削除。 */
+  clearCache?: () => Promise<void>
+  /** 現在の権限サマリー一覧。 */
+  permissions?: () => AppPermissionSummary[]
+  /** 動的アプリの登録解除。 */
+  unregister?: (options: { deleteSiteData: boolean }) => Promise<boolean>
+  /** データ削除ボタンを有効にするか（未指定時は true）。 */
+  canClearData?: boolean
+  /** 登録解除時にデータ同時削除の選択を表示するか。 */
+  canDeleteDataOnUnregister?: boolean
+  /** 対象サイト等の補助情報ラベル。 */
+  targetLabel?: string
+  /** アプリ配下で管理される追加の独立ストレージ領域（未登録サイト・保持済みサイトデータ等）。 */
+  extraScopes?: () => Promise<AppExtraStorageScope[]>
+}
+
+/** アプリの登録情報を表すインターフェース */
 export interface AppMeta {
   /** Localized overview, with English fallback. */
   description?: Partial<Record<'en' | 'ja', string>>
@@ -71,6 +124,10 @@ export interface AppMeta {
   repository?: string
   website?: string
   documentation?: string
+  /** 登録元（組み込み Layer は 'builtin'、実行時登録アプリは 'dynamic'） */
+  origin?: 'builtin' | 'dynamic'
+  /** 設定画面等で標準アプリと区別する種別 */
+  appType?: 'standard' | 'web-app'
   /** アプリ固有の ID */
   id: string
   /** アプリ表示名（フォールバック用） */
@@ -79,6 +136,10 @@ export interface AppMeta {
   nameKey: string
   /** アイコンクラス名 */
   icon: string
+  /** 画像アイコン URL（安全な data:image/... 等。未指定時は icon を使用） */
+  iconUrl?: string
+  /** テーマカラー（検証済み #hex カラー） */
+  themeColor?: string
   /** アイコン背景色・タスクバーウィンドウボタン色（AppIconColor のいずれか、省略時は primary） */
   color?: AppIconColor
   /** Nuxt auto-import 名（コンポーネント名） */
@@ -91,8 +152,12 @@ export interface AppMeta {
   multiInstance?: boolean
   /** アプリのカテゴリ（任意） */
   category?: string
+  /** 通常起動時にウィンドウへ渡す既定の起動引数 */
+  defaultArgs?: Record<string, unknown>
   /** Layer が宣言する Intent 受信能力。 */
   intents?: readonly IntentRule[]
+  /** 共有ストレージ・権限・登録解除の管理契約。 */
+  storage?: AppStorageDescriptor
 }
 
 /** アプリ全体で使用するフォント種別 */
@@ -179,6 +244,8 @@ export interface DesktopState {
   fontSize: AppFontSize
   /** ランチャーフォルダー一覧 */
   launcherFolders: LauncherFolder[]
+  /** タスクバーにピン留めされたアプリ ID 一覧（正本） */
+  pinnedAppIds: string[]
   /** タスクバーの表示位置 */
   taskbarPosition: TaskbarPosition
   /** タスクバーの大きさ */
@@ -224,6 +291,7 @@ export const useDesktopStore = defineStore('desktop', {
     backgroundBlur: true,
     fontSize: 'md',
     launcherFolders: [],
+    pinnedAppIds: [],
     taskbarPosition: 'bottom',
     taskbarSize: 'md',
     taskbarTaskAlign: 'start',
@@ -278,14 +346,19 @@ export const useDesktopStore = defineStore('desktop', {
      * @returns 生成したウィンドウの ID
      */
     openWindow(app: AppMeta, options?: Partial<WindowState>, forceNew = false): string {
-      if (resetting(app.id)) throw new Error('App data reset in progress')
+      if (resetting(app.id) || (app.storage?.storageKey && resetting(app.storage.storageKey))) {
+        throw new Error('App data reset in progress')
+      }
+      const mergedArgs = app.defaultArgs || options?.args
+        ? { ...(app.defaultArgs ?? {}), ...(options?.args ?? {}) }
+        : undefined
       if (!forceNew && app.multiInstance === false) {
         const existing = this.windows.find(
           w => w.appId === app.id && w.virtualDesktopId === this.activeVirtualDesktopId
         )
         if (existing) {
-          if (options?.args) {
-            existing.args = { ...existing.args, ...options.args }
+          if (mergedArgs) {
+            existing.args = { ...existing.args, ...mergedArgs }
           }
           if (existing.isMinimized) {
             existing.isMinimized = false
@@ -309,8 +382,10 @@ export const useDesktopStore = defineStore('desktop', {
         id,
         appId: app.id,
         title: app.name,
-        nameKey: app.nameKey,
+        nameKey: app.nameKey || undefined,
         icon: app.icon,
+        iconUrl: app.iconUrl,
+        themeColor: app.themeColor,
         x: 80 + offset,
         y: 40 + offset,
         width: app.defaultWidth,
@@ -319,7 +394,8 @@ export const useDesktopStore = defineStore('desktop', {
         isMinimized: false,
         isMaximized: false,
         virtualDesktopId: this.activeVirtualDesktopId,
-        ...options
+        ...options,
+        ...(mergedArgs ? { args: mergedArgs } : {})
       })
       this.focusedWindowId = id
       return id
@@ -803,13 +879,71 @@ export const useDesktopStore = defineStore('desktop', {
     },
 
     /**
-     * アプリをデスクトップに登録する。同じ ID のアプリが既に登録済みの場合は何もしない。
+     * アプリをデスクトップに登録する。
+     * 標準アプリ（origin !== 'dynamic'）を動的アプリで上書きすることはできない。
      * @param app - 登録するアプリのメタ情報
+     * @param options - 既存動的アプリを置き換える場合は { replace: true }
+     * @returns 登録または更新が行われた場合 true
      */
-    registerApp(app: AppMeta): void {
-      if (!this.apps.some(a => a.id === app.id)) {
-        this.apps.push(app)
+    registerApp(app: AppMeta, options?: { replace?: boolean }): boolean {
+      if (!app.id || app.id.startsWith('@system/')) return false
+      const idx = this.apps.findIndex(a => a.id === app.id)
+      if (idx !== -1) {
+        const existing = this.apps[idx]!
+        if (!options?.replace) return false
+        if (existing.origin !== 'dynamic' || app.origin !== 'dynamic') return false
+        this.apps.splice(idx, 1, app)
+        return true
       }
+      this.apps.push(app)
+      return true
+    },
+
+    /**
+     * 動的登録されたアプリを解除し、ランチャーフォルダーおよびタスクバーピン留めから取り除く。
+     * 標準アプリは解除できない。
+     * @param id - 解除する動的アプリの ID
+     * @returns 解除できた場合 true
+     */
+    unregisterApp(id: string): boolean {
+      const idx = this.apps.findIndex(a => a.id === id)
+      if (idx === -1) return false
+      if (this.apps[idx]?.origin !== 'dynamic') return false
+      this.apps.splice(idx, 1)
+      for (const folder of this.launcherFolders) {
+        const fIdx = folder.appIds.indexOf(id)
+        if (fIdx !== -1) folder.appIds.splice(fIdx, 1)
+      }
+      this.pinnedAppIds = this.pinnedAppIds.filter(appId => appId !== id)
+      return true
+    },
+
+    /** 指定アプリをタスクバーにピン留めする（pinnedAppIds が正本）。 */
+    pinAppToTaskbar(appId: string): void {
+      if (!this.apps.some(a => a.id === appId)) return
+      if (!this.pinnedAppIds.includes(appId)) {
+        this.pinnedAppIds = [...this.pinnedAppIds, appId]
+      }
+    },
+
+    /** 指定アプリをタスクバーのピン留めから外す。 */
+    unpinAppFromTaskbar(appId: string): void {
+      if (this.pinnedAppIds.includes(appId)) {
+        this.pinnedAppIds = this.pinnedAppIds.filter(id => id !== appId)
+      }
+    },
+
+    /** タスクバーのピン留めアプリ ID 一覧を設定する（永続化復元用）。 */
+    setPinnedAppIds(appIds: readonly string[]): void {
+      const seen = new Set<string>()
+      const next: string[] = []
+      for (const id of appIds) {
+        if (typeof id === 'string' && id && !seen.has(id)) {
+          seen.add(id)
+          next.push(id)
+        }
+      }
+      this.pinnedAppIds = next
     },
 
     /**

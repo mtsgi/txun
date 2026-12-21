@@ -16,16 +16,20 @@ const props = defineProps<{
 
 const store = useDesktopStore()
 const { closeLauncher, searchQuery } = useLauncher()
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const searchInputRef = ref<{ input: HTMLInputElement } | null>(null)
+
+function appLabel(app: AppMeta): string {
+  return app.nameKey && te(app.nameKey) ? t(app.nameKey) : app.name
+}
 
 /** 検索クエリでフィルタリングされたアプリ一覧 */
 const filteredApps = computed<AppMeta[]>(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (!q) return store.apps
   return store.apps.filter(app =>
-    app.name.toLowerCase().includes(q) || t(app.nameKey).toLowerCase().includes(q)
+    app.name.toLowerCase().includes(q) || appLabel(app).toLowerCase().includes(q)
   )
 })
 
@@ -67,6 +71,7 @@ const folderAppSets = computed(() => {
 
 /** アプリのコンテキストメニュー項目を生成する */
 function getAppContextItems(app: AppMeta, folderId?: string) {
+  const isPinned = store.pinnedAppIds.includes(app.id)
   const folderItems = store.launcherFolders.map(f => ({
     label: f.name,
     icon: 'i-lucide-folder',
@@ -79,6 +84,11 @@ function getAppContextItems(app: AppMeta, folderId?: string) {
       label: t('core.desktop.launcher.open'),
       icon: 'i-lucide-external-link',
       onSelect: () => handleAppOpen(app)
+    },
+    {
+      label: t(isPinned ? 'core.desktop.launcher.unpin_from_taskbar' : 'core.desktop.launcher.pin_to_taskbar'),
+      icon: isPinned ? 'i-lucide-pin-off' : 'i-lucide-pin',
+      onSelect: () => isPinned ? store.unpinAppFromTaskbar(app.id) : store.pinAppToTaskbar(app.id)
     }
   ]
 
@@ -107,8 +117,15 @@ function getAppContextItems(app: AppMeta, folderId?: string) {
   return [baseItems, folderActions]
 }
 
-/** アプリアイコンの背景色スタイルを返す（color をソリッド背景・白アイコンで使用） */
+/** アプリアイコンの背景色スタイルを返す（themeColor または color を使用） */
 function getAppIconStyle(app: AppMeta): Record<string, string> {
+  if (app.themeColor) {
+    return {
+      background: app.themeColor,
+      borderColor: app.themeColor,
+      color: 'white'
+    }
+  }
   if (!app.color) return {}
   return {
     background: `var(--color-${app.color}-500)`,
@@ -204,12 +221,19 @@ onMounted(() => {
                   class="app-icon-wrap"
                   :style="getAppIconStyle(app)"
                 >
+                  <img
+                    v-if="app.iconUrl"
+                    :src="app.iconUrl"
+                    :alt="appLabel(app)"
+                    class="app-icon size-7 rounded object-cover"
+                  >
                   <UIcon
+                    v-else
                     :name="app.icon"
                     class="app-icon"
                   />
                 </div>
-                <span class="app-name">{{ $t(app.nameKey) }}</span>
+                <span class="app-name">{{ appLabel(app) }}</span>
               </button>
             </UContextMenu>
           </div>
@@ -263,12 +287,19 @@ onMounted(() => {
                     class="app-icon-wrap"
                     :style="getAppIconStyle(app)"
                   >
+                    <img
+                      v-if="app.iconUrl"
+                      :src="app.iconUrl"
+                      :alt="appLabel(app)"
+                      class="app-icon size-7 rounded object-cover"
+                    >
                     <UIcon
+                      v-else
                       :name="app.icon"
                       class="app-icon"
                     />
                   </div>
-                  <span class="app-name">{{ $t(app.nameKey) }}</span>
+                  <span class="app-name">{{ appLabel(app) }}</span>
                 </button>
               </UContextMenu>
             </div>

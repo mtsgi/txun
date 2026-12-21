@@ -25,6 +25,9 @@ Prefer `useWindowManager()` when opening/closing windows or toggling theme and l
 
 Independent app layers register themselves during startup by calling `useDesktopStore().registerApp(meta)`. Ensure `AppMeta.component` matches the globally auto-imported component name (e.g., `AppsMyApp`).
 
+- Runtime-registered apps (such as standalone Web Apps) declare `origin: 'dynamic'` and use `registerApp(meta, { replace: true })` and `unregisterApp(id)`. Core prevents dynamic apps from overwriting or unregistering built-in apps.
+- `pinnedAppIds` is the single source of truth for Taskbar pinning via `pinAppToTaskbar` and `unpinAppFromTaskbar`. See [Web App Registration and Execution](../guide/web-apps.md#window-launcher-taskbar).
+
 <a id="virtual-desktops-and-geometry"></a>
 ## Virtual Desktops & Pure Geometry Utilities
 

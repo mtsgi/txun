@@ -33,10 +33,14 @@ export default defineNuxtConfig({
 
 MIT
 
-## App storage
+## App storage & Dynamic Web Apps
 
-Apps contains app details, defaults, guarded data deletion and storage accounting. Measure drive usage on demand. Shared thumbnail storage has a separate limit.
+Settings → Apps manages both standard built-in apps and dynamically registered apps (such as TxunOS Web Apps) strictly through `@txun/core`'s `AppMeta.storage` contract (`AppStorageDescriptor`) without depending on `@txun/browser`.
 
-[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)
+- Distinguishes Standard Apps and Web Apps with filters, badges, four-state permissions (`allowed`, `blocked`, `unavailable`, `host-required`), and Taskbar pin toggles (`pinnedAppIds`).
+- Deduplicates shared storage by `storageKey` so Browser and standalone Web Apps are never double-counted, and lists extra scopes (unregistered local sites and site data retained after unregistration).
+- Guarded unregistration closes running Web App windows, offers keep-vs-delete for shared site data, and never deletes original local files on drives.
 
-Data deletion requires Web Locks, BroadcastChannel and localStorage. The per-app gate also blocks launches in new tabs. If the owner exits, the next lock holder checks the committed generation before reopening the app. Clearing Gallery cache preserves classifications.
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade) · [Web Apps](../../docs/en/guide/web-apps.md#settings-management)
+
+Data deletion requires Web Locks, BroadcastChannel and localStorage. The per-app and shared-scope gates block launches across tabs during deletion. If the owner exits, the next lock holder checks the committed generation before reopening the app. Clearing Gallery cache preserves classifications.

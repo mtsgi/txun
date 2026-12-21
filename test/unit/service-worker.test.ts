@@ -255,4 +255,74 @@ describe('TxunOS service worker', () => {
     expect(await (await font.response)?.text()).toBe('font CSS')
     await font.done
   })
+
+  it.each(['/', '/txun/'])('rejects direct requests to %s__txun_site/* with 403 without caching and guards same-scope iframe navigations', async (scope) => {
+    const listeners = new Map<string, (event: Record<string, unknown>) => void>()
+    const caches = createCacheStorage()
+    const network = vi.fn<() => Promise<Response>>()
+    workerScript.runInNewContext({
+      URL,
+      Request,
+      Response,
+      caches,
+      fetch: network,
+      self: {
+        location: new URL(`${scope}sw.js`, origin),
+        registration: { scope: absolute(scope) },
+        addEventListener: (type: string, listener: (event: Record<string, unknown>) => void) => listeners.set(type, listener),
+        skipWaiting: vi.fn(async () => {}),
+        clients: { claim: vi.fn(async () => {}) }
+      }
+    })
+
+    const fetchListener = listeners.get('fetch')!
+    const sendFetch = (path: string, mode = 'navigate', destination = 'document') => {
+      let resp: Promise<Response> | undefined
+      fetchListener({
+        request: { url: absolute(path), mode, method: 'GET', destination },
+        respondWith: (p: Promise<Response>) => { resp = p },
+        waitUntil: () => {}
+      })
+      return resp
+    }
+
+    // Direct virtual-site URL access must return 403 no-store and never touch network or cache
+    const directRes = await sendFetch(`${scope}__txun_site/sess-1/index.html`, 'navigate', 'document')
+    expect(directRes?.status).toBe(403)
+    expect(directRes?.headers.get('cache-control')).toBe('no-store')
+    expect(directRes?.headers.get('x-txun-virtual-site')).toBe('blocked')
+    expect(network).not.toHaveBeenCalled()
+    expect(await caches.keys()).toEqual([])
+
+    // Same-scope iframe navigation must also be rejected with 403 as defense in depth
+    const iframeNavRes = await sendFetch(`${scope}`, 'navigate', 'iframe')
+    expect(iframeNavRes?.status).toBe(403)
+    expect(iframeNavRes?.headers.get('cache-control')).toBe('no-store')
+
+    // Message status responder answers only in-scope clients via transferred port
+    const messageListener = listeners.get('message')!
+    const inScopePost = vi.fn()
+    messageListener({
+      data: { type: 'txun-browser:sw-status' },
+      source: { url: absolute(`${scope}index.html`) },
+      ports: [{ postMessage: inScopePost }]
+    })
+    expect(inScopePost).toHaveBeenCalledWith({
+      active: true,
+      scope,
+      virtualSiteGuarded: true
+    })
+
+    const foreignPost = vi.fn()
+    messageListener({
+      data: { type: 'txun-browser:sw-status' },
+      source: { url: 'https://evil.test/index.html' },
+      ports: [{ postMessage: foreignPost }]
+    })
+    expect(foreignPost).toHaveBeenCalledWith({
+      active: false,
+      scope: '',
+      virtualSiteGuarded: false
+    })
+  })
 })

@@ -409,4 +409,56 @@ describe('useDesktopStore', () => {
       expect(store.wallpaperBlur).toBe(20)
     })
   })
+
+  // ── dynamic apps & taskbar pinning ─────────────────────────────
+  describe('dynamic apps and taskbar pinning', () => {
+    it('registers, updates, and unregisters dynamic apps while protecting built-ins', () => {
+      const store = useDesktopStore()
+      store.registerApp(mockApp)
+
+      // Dynamic registration cannot collide with or overwrite a built-in app
+      expect(store.registerApp({ ...mockApp, origin: 'dynamic', name: 'Hijack' }, { replace: true })).toBe(false)
+      expect(store.apps.find(a => a.id === 'test-app')?.name).toBe('Test App')
+
+      // Cannot unregister built-in app
+      expect(store.unregisterApp('test-app')).toBe(false)
+      expect(store.apps.find(a => a.id === 'test-app')).toBeDefined()
+
+      const dynApp: AppMeta = {
+        id: 'webapp:demo-1',
+        origin: 'dynamic',
+        appType: 'web-app',
+        name: 'Demo Web App',
+        nameKey: '',
+        icon: 'i-lucide-app-window',
+        component: 'AppsBrowserWebApp',
+        defaultWidth: 800,
+        defaultHeight: 600,
+        defaultArgs: { webAppId: 'demo-1' }
+      }
+      expect(store.registerApp(dynApp, { replace: true })).toBe(true)
+      expect(store.apps.some(a => a.id === 'webapp:demo-1')).toBe(true)
+
+      // Replace updates dynamic app cleanly
+      expect(store.registerApp({ ...dynApp, name: 'Updated Web App' }, { replace: true })).toBe(true)
+      expect(store.apps.find(a => a.id === 'webapp:demo-1')?.name).toBe('Updated Web App')
+
+      // Pin to taskbar and add to launcher folder, then verify unregister cleans all references
+      store.pinAppToTaskbar('webapp:demo-1')
+      store.pinAppToTaskbar('webapp:demo-1') // deduped
+      expect(store.pinnedAppIds).toEqual(['webapp:demo-1'])
+      store.createLauncherFolder('My Apps')
+      const folderId = store.launcherFolders[0]!.id
+      store.addAppToFolder(folderId, 'webapp:demo-1')
+      store.addAppToFolder(folderId, 'test-app')
+
+      const winId = store.openWindow(store.apps.find(a => a.id === 'webapp:demo-1')!)
+      expect(store.getWindowById(winId)?.args).toEqual({ webAppId: 'demo-1' })
+
+      expect(store.unregisterApp('webapp:demo-1')).toBe(true)
+      expect(store.apps.some(a => a.id === 'webapp:demo-1')).toBe(false)
+      expect(store.pinnedAppIds).toEqual([])
+      expect(store.launcherFolders[0]?.appIds).toEqual(['test-app'])
+    })
+  })
 })

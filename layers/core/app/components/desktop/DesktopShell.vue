@@ -27,6 +27,7 @@ type UserSettings = {
   showSeconds?: boolean
   showTopVDesktopBar?: boolean
   shortcuts?: Record<string, string>
+  pinnedAppIds?: string[]
 }
 
 /** CSS 変数 --ui-radius / --desktop-radius に設定する値のマッピング */
@@ -446,6 +447,7 @@ onMounted(async () => {
     if (saved.showSeconds !== undefined) store.setShowSeconds(saved.showSeconds)
     if (saved.showTopVDesktopBar !== undefined) store.setShowTopVDesktopBar(saved.showTopVDesktopBar)
     if (saved.shortcuts) store.setShortcuts(saved.shortcuts)
+    if (Array.isArray(saved.pinnedAppIds)) store.setPinnedAppIds(saved.pinnedAppIds)
   } else {
     // 初回起動時もデフォルト値を CSS に反映
     applyRadius(store.radius)
@@ -479,7 +481,8 @@ watch(
     () => store.timeFormat,
     () => store.showSeconds,
     () => store.showTopVDesktopBar,
-    () => store.shortcuts
+    () => store.shortcuts,
+    () => store.pinnedAppIds
   ],
   async () => {
     await saveState(SETTINGS_KEY, {
@@ -504,7 +507,8 @@ watch(
       timeFormat: store.timeFormat,
       showSeconds: store.showSeconds,
       showTopVDesktopBar: store.showTopVDesktopBar,
-      shortcuts: store.shortcuts
+      shortcuts: store.shortcuts,
+      pinnedAppIds: store.pinnedAppIds
     })
   },
   { deep: true }

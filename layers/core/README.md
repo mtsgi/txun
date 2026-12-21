@@ -78,6 +78,12 @@ per input item. App-specific work, including file changes, stays with the receiv
 - `@txun/core/composables/useFileDialog`
 - `@txun/core/stores/desktop`
 - `@txun/core/stores/filesystem`
+- `@txun/core/app-reset`
+- `@txun/core/reset-gate`
+
+## Dynamic Apps & Taskbar Pinning
+
+`useDesktopStore()` supports runtime-registered dynamic apps (`origin: 'dynamic'`, `appType: 'web-app'`) via `registerApp(meta, { replace: true })` and `unregisterApp(id)`, while protecting built-in apps from collision or removal. `pinnedAppIds` is the single source of truth for Taskbar pinning (`pinAppToTaskbar` / `unpinAppFromTaskbar`). Apps can declare `AppStorageDescriptor` on `AppMeta.storage` and coordinate shared-scope resets with `resetStorageScope()` and `registerStorageStopHook()` without depending on `@txun/browser`.
 
 ## Peer Dependencies
 
@@ -94,6 +100,6 @@ MIT
 
 Use `useAppStorage(appId, area)` for private data or cache. Use `useThumbnail()` with an AbortSignal for bounded, shared previews. AppMeta accepts localized descriptions, package identity and project links. Keep OS state and drive files separate.
 
-[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade)
+[更新前の注意事項](../../docs/ja/guide/gallery.md#upgrade) · [Upgrade notice](../../docs/en/guide/gallery.md#upgrade) · [Web Apps](../../docs/en/guide/web-apps.md#overview)
 
 Keep the original storage handle for each async operation. On AbortError discard obsolete results. Use onStorageClear to cancel pending work and reset runtime state. Preview workers share an estimated 160 MiB decode budget. The fallback processes one image of at most 2 MP and 4 MiB.

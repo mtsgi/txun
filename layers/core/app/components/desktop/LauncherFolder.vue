@@ -15,7 +15,8 @@ const emit = defineEmits<{
 }>()
 
 const store = useDesktopStore()
-const { t } = useI18n()
+const { t, te } = useI18n()
+const appLabel = (app: AppMeta) => (app.nameKey && te(app.nameKey) ? t(app.nameKey) : app.name)
 
 /** フォルダーが展開中かどうか */
 const isExpanded = ref(false)
@@ -170,12 +171,19 @@ function cancelRename(): void {
               class="folder-app-btn"
               @click="emit('appSelect', app)"
             >
+              <img
+                v-if="app.iconUrl"
+                :src="app.iconUrl"
+                :alt="appLabel(app)"
+                class="app-icon size-4 rounded-sm object-cover"
+              >
               <UIcon
+                v-else
                 :name="app.icon"
                 class="app-icon"
-                :style="app.color ? { color: `var(--color-${app.color}-500)` } : {}"
+                :style="app.themeColor ? { color: app.themeColor } : app.color ? { color: `var(--color-${app.color}-500)` } : {}"
               />
-              <span class="app-name">{{ $t(app.nameKey) }}</span>
+              <span class="app-name">{{ appLabel(app) }}</span>
             </button>
           </UContextMenu>
         </div>

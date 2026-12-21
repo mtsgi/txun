@@ -4,6 +4,7 @@ const CACHE_PREFIX = `txunos:${encodeURIComponent(APP_ROOT.pathname)}:v`
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`
 const LEGACY_CACHE_NAME = 'txunos-v1'
 const NUXT_ASSET_PATH = `${APP_ROOT.pathname}_nuxt/`
+const VIRTUAL_SITE_PREFIX = `${APP_ROOT.pathname}__txun_site/`
 const OPTIONAL_ASSETS = ['favicon.png', 'icon.png', 'logo.png', 'manifest.webmanifest']
   .map(path => new URL(path, APP_ROOT).href)
 
@@ -66,13 +67,44 @@ function fetchAndCache(event, cache) {
   return network.then(({ response }) => response).catch(() => undefined)
 }
 
+function forbiddenVirtualSiteResponse() {
+  return new Response('Direct access to reserved TxunOS virtual site routes is forbidden.', {
+    status: 403,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Txun-Virtual-Site': 'blocked'
+    }
+  })
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request
+  const url = new URL(request.url)
+  const inScope = url.origin === APP_ROOT.origin && url.pathname.startsWith(APP_ROOT.pathname)
+
+  // Always block direct/unauthorized access to reserved virtual site routes
+  // and never fall back to the TxunOS app shell or store them in PWA caches.
+  if (url.origin === APP_ROOT.origin && url.pathname.startsWith(VIRTUAL_SITE_PREFIX)) {
+    event.respondWith(Promise.resolve(forbiddenVirtualSiteResponse()))
+    return
+  }
+
   if (request.method !== 'GET') return
 
-  const url = new URL(request.url)
   const isNavigation = request.mode === 'navigate'
-  const inScope = url.origin === APP_ROOT.origin && url.pathname.startsWith(APP_ROOT.pathname)
+  // Defense-in-depth: refuse framing TxunOS shell navigations inside iframes.
+  if (isNavigation && inScope && request.destination === 'iframe') {
+    event.respondWith(Promise.resolve(new Response('Framing the TxunOS shell is not allowed.', {
+      status: 403,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store'
+      }
+    })))
+    return
+  }
+
   const isAppAsset = inScope && (
     url.pathname.startsWith(NUXT_ASSET_PATH)
     || /\.(png|jpg|svg|css|js|woff2|json)$/.test(url.pathname)
@@ -103,12 +135,22 @@ self.addEventListener('fetch', (event) => {
 // loaded its own display dependencies. Normal request and cache policy stays
 // the same for every client.
 self.addEventListener('message', (event) => {
-  const port = event.ports[0]
-  if (event.data?.type !== 'txun-docs:check-shell' || !port) return
+  const port = event.ports?.[0]
+  if (!port) return
   const source = event.source?.url
+  const trustedSource = typeof source === 'string' && source.startsWith(APP_ROOT.href)
+
+  if (event.data?.type === 'txun-browser:sw-status') {
+    port.postMessage(trustedSource
+      ? { active: true, scope: APP_ROOT.pathname, virtualSiteGuarded: true }
+      : { active: false, scope: '', virtualSiteGuarded: false })
+    return
+  }
+
+  if (event.data?.type !== 'txun-docs:check-shell') return
   const assets = event.data.assets
   const prefix = new URL('_nuxt/', APP_ROOT).href
-  const valid = typeof source === 'string' && source.startsWith(APP_ROOT.href)
+  const valid = trustedSource
     && Array.isArray(assets) && assets.length > 0 && assets.length <= 512
     && assets.every(url => typeof url === 'string' && url.startsWith(prefix)
       && /\.(js|css|woff2)$/.test(new URL(url).pathname))

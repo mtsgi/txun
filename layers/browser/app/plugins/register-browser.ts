@@ -6,7 +6,7 @@ export default defineNuxtPlugin(() => {
   store.registerApp({
     id: 'browser',
     package: { name: packageName, version },
-    description: { ja: 'Webページとブックマークを開く', en: 'Browse sites and keep bookmarks' },
+    description: { ja: 'Web閲覧・ローカルサイト実行・独立Webアプリ基盤', en: 'Browse sites, run local web projects, and launch Web Apps' },
     developer: 'mtsgi', license: 'MIT', repository: 'https://github.com/mtsgi/txun',
     website: 'https://mtsgi.github.io/txun/', documentation: 'txun://docs/',
     name: 'Browser',
@@ -14,8 +14,8 @@ export default defineNuxtPlugin(() => {
     icon: 'i-lucide-globe',
     color: 'sky',
     component: 'AppsBrowserApp',
-    defaultWidth: 900,
-    defaultHeight: 600,
+    defaultWidth: 960,
+    defaultHeight: 640,
     category: 'internet',
     intents: [
       {
@@ -29,6 +29,13 @@ export default defineNuxtPlugin(() => {
         kind: 'file',
         extensions: ['html', 'htm'],
         mimeTypes: ['text/html'],
+        window: 'reuse',
+        batch: true
+      },
+      {
+        actions: ['open', 'view'],
+        kind: 'directory',
+        priority: -10,
         window: 'reuse',
         batch: true
       }

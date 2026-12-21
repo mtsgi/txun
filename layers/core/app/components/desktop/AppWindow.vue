@@ -4,7 +4,7 @@ import { useDesktopStore } from '../../stores/desktop'
 import type { WindowState } from '../../stores/desktop'
 import type { TaskbarInsets } from '../../utils/window-manager'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 const props = defineProps<{
   window: WindowState
@@ -295,15 +295,23 @@ function onResizeStart(e: MouseEvent, dir: ResizeDir) {
     <UContextMenu :items="titlebarContextMenuItems">
       <div
         class="titlebar"
+        :style="window.themeColor ? { borderTop: `2px solid ${window.themeColor}` } : undefined"
         @mousedown="onTitlebarMouseDown"
         @dblclick="onTitlebarDblClick"
       >
+        <img
+          v-if="window.iconUrl"
+          :src="window.iconUrl"
+          :alt="window.title"
+          class="titlebar-icon size-4 rounded-sm object-cover"
+        >
         <UIcon
+          v-else
           :name="window.icon"
           class="titlebar-icon"
         />
         <span class="titlebar-title">
-          {{ window.nameKey ? t(window.nameKey) : window.title }}
+          {{ window.nameKey && te(window.nameKey) ? t(window.nameKey) : window.title }}
         </span>
         <div class="titlebar-controls">
           <UButton

@@ -4,7 +4,7 @@ import { useDesktopStore } from '../../stores/desktop'
 const { isOpen, closeSpotlight } = useSpotlight()
 const store = useDesktopStore()
 const { openApp } = useWindowManager()
-const { t } = useI18n()
+const { t, te } = useI18n()
 
 /** v-model:open のバインド */
 const open = computed({
@@ -18,7 +18,7 @@ const groups = computed(() => [
     id: 'apps',
     label: t('core.desktop.spotlight.apps'),
     items: store.apps.map(a => ({
-      label: t(a.nameKey),
+      label: a.nameKey && te(a.nameKey) ? t(a.nameKey) : a.name,
       icon: a.icon,
       onSelect: () => {
         openApp(a.id)

@@ -255,7 +255,7 @@ describe('Intent app integration', () => {
     }
   })
 
-  it('opens Browser HTML in its own sandbox and keeps URL tabs on the existing browsing path', async () => {
+  it('opens Browser HTML in a double-nested opaque sandbox and isolates external URL tabs without allow-same-origin', async () => {
     const browser = desktop.apps.find(item => item.id === 'browser')!
     const id = desktop.openWindow(browser)
     const wrapper = await mountSuspended(BrowserApp, {
@@ -263,21 +263,41 @@ describe('Intent app integration', () => {
       global: { stubs: { UTooltip: { template: '<slot />' } } }
     })
     try {
-      vi.mocked(filesystem.readTextFile).mockResolvedValue('<style>p{color:red}</style><script>document.title="ready"</script>')
+      const htmlContent = '<!doctype html><html><head><title>Sample</title><style>p{color:red}</style></head><body><p>hi</p><script>document.title="ready"</script></body></html>'
+      vi.mocked(filesystem.readFileBlob).mockResolvedValue(new File([htmlContent], 'sample.HTML', { type: 'text/html' }))
+      vi.mocked(filesystem.readTextFile).mockResolvedValue(htmlContent)
+      filesystem.mounts = [{
+        id: 'disk',
+        name: 'Disk',
+        kind: 'internal',
+        permission: 'granted',
+        available: true,
+        createdAt: 0,
+        updatedAt: 0
+      }]
+      filesystem.isRestored = true
+
       const result = await useIntent().dispatchIntent({ action: 'view', items: [file('disk', '/sample.HTML')] })
       expect(result.items[0]).toMatchObject({ windowId: id })
       await flushPromises()
+      await vi.waitFor(() => expect(wrapper.find('iframe[srcdoc]').exists()).toBe(true))
+
       const frame = wrapper.get('iframe[srcdoc]')
       expect(frame.attributes('sandbox')).toBe('allow-scripts')
       expect(frame.attributes('srcdoc')).toContain('frame-src')
-      expect(frame.attributes('srcdoc')).toContain('&lt;script&gt;')
-      expect(frame.attributes('srcdoc')?.indexOf('RTCPeerConnection')).toBeGreaterThan(-1)
-      expect(frame.attributes('srcdoc')?.indexOf('RTCPeerConnection')).toBeLessThan(frame.attributes('srcdoc')?.indexOf('document.title') ?? -1)
-      expect(wrapper.get('iframe[src="https://example.com"]').attributes('sandbox')).toContain('allow-same-origin')
+      expect(frame.attributes('srcdoc')).toContain('sandbox="allow-scripts"')
+      expect(frame.attributes('srcdoc')).not.toContain('allow-same-origin')
+      expect(frame.attributes('srcdoc')).toContain('RTCPeerConnection')
+
       await useIntent().dispatchIntent({ action: 'open', items: [{ kind: 'url', url: 'https://example.org/' }] })
       await flushPromises()
-      expect(wrapper.find('iframe[srcdoc]').exists()).toBe(false)
-      expect(wrapper.get('iframe[src="https://example.org/"]').attributes('srcdoc')).toBeUndefined()
+      const extFrame = wrapper.get('iframe[src="https://example.org/"]')
+      expect(extFrame.attributes('srcdoc')).toBeUndefined()
+      expect(extFrame.attributes('sandbox')).toBe('allow-scripts allow-forms')
+      expect(extFrame.attributes('sandbox')).not.toContain('allow-same-origin')
+      expect(extFrame.attributes('sandbox')).not.toContain('allow-popups')
+      // Local tab stays mounted (hidden via v-show) for normal tab-switch state retention
+      expect(wrapper.find('iframe[srcdoc]').exists()).toBe(true)
     } finally {
       wrapper.unmount()
     }

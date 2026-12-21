@@ -108,7 +108,10 @@ function readSymbol(source, name, kind, checker, localized) {
   const returns = explain('', entry => entry.returns, localized, symbolTag(symbol, 'returns', checker))
   if (ts.isInterfaceDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration)) {
     const members = checker.getPropertiesOfType(checker.getDeclaredTypeOfSymbol(symbol))
-      .filter(prop => prop.declarations?.some(node => node.getSourceFile().fileName.includes('/layers/core/')))
+      .filter(prop => prop.declarations?.some((node) => {
+        const fileName = node.getSourceFile().fileName
+        return fileName.includes('/layers/core/') || fileName.includes('/layers/browser/')
+      }))
       .map(prop => memberFor(prop, undefined, declaration, checker, localized))
     return { signature: declaration.getText(), line, params: [], members, summary, returns }
   }

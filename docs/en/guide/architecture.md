@@ -47,4 +47,4 @@ The OS shell Service Worker (`public/sw.js`) caches the app shell and `/_nuxt/` 
 > [!IMPORTANT]
 > The **Offline Ready** badge is displayed only after Developer Docs verifies both (1) complete atomic commit of all documentation assets and (2) an active Service Worker with the app shell HTML and required JS/CSS bundles persisted in Cache Storage. In standalone layer hosts without a Service Worker, Developer Docs works smoothly in **Online mode** without falsely claiming offline readiness.
 
-[useAppStorage](./gallery.md#contract) isolates application data and caches.
+[useAppStorage](./gallery.md#contract) isolates application data and caches. For Browser's double-nested opaque sandbox and standalone Web App registration, see [Local Web Development](./local-web-development.md#overview) and [Web App Registration and Execution](./web-apps.md#overview).
