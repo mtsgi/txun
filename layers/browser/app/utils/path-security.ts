@@ -106,3 +106,13 @@ export function sanitizeDownloadFilename(name: string, fallback = 'download'): s
     .trim()
   return cleaned || fallback
 }
+
+/** 同名ファイル衝突時に既存ファイルを保護するための連番付きファイル名を生成する。 */
+export function numberedDownloadFilename(filename: string, index: number): string {
+  if (index <= 0) return filename
+  const dot = filename.lastIndexOf('.')
+  if (dot > 0 && dot < filename.length - 1) {
+    return `${filename.slice(0, dot)} (${index})${filename.slice(dot)}`
+  }
+  return `${filename} (${index})`
+}

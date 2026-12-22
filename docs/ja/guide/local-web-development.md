@@ -53,7 +53,7 @@ txun://local/<encodedMountId>/<encodedRootSegments...>/~/<encodedPagePath>[?quer
 
 仮想 HTTP エンジンは成熟したパーサーライブラリを組み合わせて、ルート配下の資産をオンデマンドに解決します。
 
-- **HTML**: 標準 `DOMParser` で解析し、ルート内スタイルシート・スクリプト・メディア参照を安全に抽出します。サイトの JavaScript 権限がブロックされている場合は `<script>` と `on*` 属性を完全に除去し、`script-src 'none'` で純粋な静的表示に切り替えます。
+- **HTML**: ネットワークアクセスやブラウザ DOM インスタンス化を一切行わない純粋 JS HTML5 パーサー（`parse5`）で解析します。サンドボックス構築前の親コンテキスト解析段階で外部通信が発生せず、`<base>`・`<meta http-equiv="content-security-policy|refresh">`・リソースヒント（`preload` / `modulepreload` / `prefetch` / `dns-prefetch` / `preconnect` / `icon` / `manifest`）・ネスト iframe／プラグイン要素の参照、および未許可オリジンの外部リソース参照を除去・遮断します。さらに信頼済みブートストラップはユーザー由来 `<head>` / `<body>` より先頭に配置して初期化を完了させ、JavaScript 権限がブロックされている場合は `<script>` と `on*` 属性を完全に除去し `script-src 'none'` で純粋な静的表示に切り替えます。
 - **CSS**: `postcss` と `postcss-value-parser` により `@import` の再帰展開（循環防止・深さ上限あり）と `url(...)` 資産参照を解決します。
 - **JavaScript / ES Modules**: `acorn` AST により静的 `import`・`export ... from`・循環依存・再エクスポート・`import.meta.url`・動的 `import()` 分割チャンクを書き換え、初期 Import Map とオンデマンド Blob URL ローダーで実行します。
 - **ローカル `fetch` / `XMLHttpRequest`**: 相対パス・サイトルート相対パスを `MessageChannel` RPC 経由で仮想 HTTP エンジンへ転送し、MIME タイプや 404 を正確に返します。
@@ -61,14 +61,15 @@ txun://local/<encodedMountId>/<encodedRootSegments...>/~/<encodedPagePath>[?quer
 <a id="static-and-spa"></a>
 ## 静的サイトモード・SPA モード・Vite ビルド済みアプリ
 
-配信モードはサイト単位で切り替えられます。
+配信モードはサイト単位で切り替えられます。また、仮想セッションは**サイトのエントリー HTML（`entryPage`）**と**現在表示している仮想パス（`pagePath`）**を独立して管理します。
 
 - **Static モード**: 要求パスに対応する実ファイル（またはディレクトリ直下の `index.html`）のみを返し、存在しないパスはすべて `404` を返します。
-- **SPA モード**: ページ遷移要求（HTML ナビゲーション）に限り、対象ファイルが存在しない場合へルート `index.html` へフォールバックします。`.js`・`.css`・`.json`・画像・フォントなど明示的な資産拡張子への要求は SPA モードでも必ず `404` を返します。
+- **SPA モード**: ページ遷移要求（HTML ナビゲーション）に限り、対象ファイルが存在しない場合にサイトの正しいエントリー HTML（登録済みプロジェクトでは設定された `entryPage`、未登録サイトでは保持している開始 HTML または既定の `/index.html`）へフォールバックします。タブ複製・ウィンドウ間移動・セッション復元・独立 Web アプリ起動時にもエントリーページが維持されるため、存在しない仮想ルートの直接起動・再読み込み・戻る／進むが正しく動作します。
+- **SPA フォールバック後の相対資産解決と 404 保護**: SPA フォールバック後の HTML／CSS／JS／動的 `fetch`・`XHR` の相対リソース解決は、仮想ルートではなく実際に配信されたエントリー HTML のパスを基準に行います。`.js`・`.css`・`.json`・画像・フォントなど明示的な資産拡張子や非ナビゲーション要求が欠落した場合は、SPA モードでも必ず `404` を返します。
 - **ビルド済みフロントエンド**: Vite でビルドした Vue・React 等のフロントエンド（静的/動的分割チャンク、`import.meta.url` 資産、ハッシュルーティング、History API ルーティング）に対応します。Node.js サーバー、SSR、ビルドサーバーの実行は対象外です。
 
 > [!NOTE]
-> History API（`history.pushState` / `replaceState`）は仮想ロケーションとタブ履歴・アドレスバーを同期します。実際のホスト URL バーは書き換えないため、仮想パスは [`window.txun.location`](../api/browser-runtime.md#location-and-lifecycle) または SPA ルーター経由で参照してください。
+> History API（`history.pushState` / `replaceState`）は仮想ロケーションとタブ履歴・アドレスバーを同期します。実際のホスト URL バーや `window.location` とは完全互換ではないため、仮想パスは [`window.txun.location`](../api/browser-runtime.md#location-and-lifecycle) または SPA ルーター経由で参照してください。
 
 <a id="livereload-and-devtools"></a>
 ## ライブリロードと DevTools
@@ -82,19 +83,20 @@ txun://local/<encodedMountId>/<encodedRootSegments...>/~/<encodedPagePath>[?quer
 - 外部 Web タブの内部 DOM・Console・Network は観測せず、DOM/CSS インスペクターや JS ブレークポイントは対象外です。
 
 <a id="offline-and-limits"></a>
-## オフライン実行・フォールバック・制約
+## オフライン実行・ダウンロード・制約
 
 - **オフライン動作**: OS シェルと `/_nuxt/` 資産が Service Worker にキャッシュされていれば、OPFS 上のローカルサイトと登録済みローカル Web アプリは完全オフラインで実行できます。
+- **安全なダウンロード（Core FS 統合）**: Browser のダウンロードは既定保存先 `txunos-default:/Downloads` へ `ReadableStream` で直接ストリーミング保存します（全チャンクのメモリ蓄積なし）。同名ファイルが存在する場合は既存ファイルを保護して連番付き別名（`name (1).ext`）で保存し、並行ダウンロード競合・キャンセル・通信失敗・書き込み失敗時にも既存ファイルを破損させません。明示的な上書きが必要な場合は Core 共通ダイアログで確認します。
 - **単一 HTML フォールバック**: 仮想配信が利用できない環境（または設定でフォールバックを優先した場合）は、安全性を確認済みの単一 HTML プレビュー（[`IsolatedHtmlPreview`](../api/components.md#isolated-html-preview)）へフォールバックします。隔離自体を保証できない環境では実行を拒否します。
 - **Web 標準 API との差異・既知の制約**:
 
 | 機能領域 | ローカルサイト（二重 opaque サンドボックス） | 外部 Web サイト（opaque iframe） |
 | --- | --- | --- |
 | 現在の URL・タイトル・履歴 | 仮想ロケーションと完全同期 | 初期 URL のみ把握可能。内部遷移 URL・タイトル・読込成否は観測不可 |
-| 永続データ | [`window.txun.storage`](../api/browser-runtime.md#storage-bridge)（サイト単位・Browser/Web App 共有） | opaque origin により Cookie/IndexedDB 遮断・TxunOS から管理不可 |
-| 外部ネットワーク通信 | 初期状態すべて拒否。許可リストの完全オリジン単位で CSP 制御（リダイレクト先含む） | ホストブラウザの iframe 通信仕様に従う |
+| 永続データ | [`window.txun.storage`](../api/browser-runtime.md#storage-bridge)（サイト単位・合計 16 MiB・Browser/Web App 共有） | opaque origin により Cookie/IndexedDB 遮断・TxunOS から管理不可 |
+| 外部ネットワーク通信 | 初期状態すべて拒否。`parse5` 解析段階と CSP の両方で完全オリジン許可リスト強制（302 リダイレクト先含む） | ホストブラウザの iframe 通信仕様に従う |
 | カメラ・マイク | opaque origin 制約によりブラウザが `SecurityError` で拒否（利用不可と明示） | ホスト許可および非 opaque 制約に依存（ホスト側の許可が必要と明示） |
-| ファイル選択・ダウンロード | [`window.txun.files`](../api/browser-runtime.md#files-bridge) および Browser ダウンロード（Core FS 統合） | iframe 内部のファイル選択・ダウンロードは介入不可 |
+| ファイル選択・ダウンロード | [`window.txun.files`](../api/browser-runtime.md#files-bridge) および Browser ダウンロード（既存ファイル保護・ストリーミング保存） | iframe 内部のファイル選択・ダウンロードは介入不可 |
 | 自動休止保護 | 入力・メディア再生検知と設定可能な自動休止に対応 | 内部状態を判定不能なため常に状態保持を優先（自動休止対象外） |
 
 独立ウィンドウとしての登録・タスクバーピン留め・共有ストレージ管理については [Web アプリの登録と実行](./web-apps.md#overview)、ランタイム API の詳細は [Browser ランタイム API](../api/browser-runtime.md#overview)、実践チュートリアルは [ローカル Web アプリを作る](../cookbook/local-web-app.md#prepare-project) を参照してください。

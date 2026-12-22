@@ -236,17 +236,40 @@ export class VirtualSiteServer {
       }
     }
 
-    // 3. SPA モード: HTML ページ遷移に限定してエントリー HTML へフォールバック（静的資産の欠落は絶対に 404！）
+    // 3. SPA モード: HTML ページ遷移に限定してサイトのエントリー HTML へフォールバック（静的資産の欠落は絶対に 404！）
     if (session.mode === 'spa' && isNavigation && !isExplicitAssetPath(relativePath)) {
       const entryResolved = resolveWithinRoot(session.rootRef.path, session.entryPage, '/')
       if (entryResolved) {
-        const fallback = await this.tryReadFile(mountId, entryResolved.absolutePath, MAX_VIRTUAL_TEXT_BYTES)
-        if ('bytes' in fallback) {
-          return {
-            bytes: fallback.bytes,
-            mime: fallback.mime,
-            resolvedPath: entryResolved.relativePath,
-            isFallbackHtml: true
+        if (!entryResolved.relativePath.endsWith('/')) {
+          const fallback = await this.tryReadFile(mountId, entryResolved.absolutePath, MAX_VIRTUAL_TEXT_BYTES)
+          if ('bytes' in fallback) {
+            return {
+              bytes: fallback.bytes,
+              mime: fallback.mime,
+              resolvedPath: entryResolved.relativePath,
+              isFallbackHtml: true
+            }
+          }
+          if (fallback.error === 'PERMISSION_DENIED') {
+            return { error: makeErrorResponse(403, 'Forbidden', 'PERMISSION_DENIED', 'Mount permission denied.') }
+          }
+        }
+        const entryClean = entryResolved.relativePath === '/' ? '' : entryResolved.relativePath.replace(/\/$/, '')
+        const entryAbsBase = normalizeFsPath(entryResolved.absolutePath)
+        for (const indexFile of ['index.html', 'index.htm']) {
+          const idxRel = `${entryClean}/${indexFile}`
+          const idxAbs = entryAbsBase === '/' ? `/${indexFile}` : `${entryAbsBase}/${indexFile}`
+          const candidate = await this.tryReadFile(mountId, idxAbs, MAX_VIRTUAL_TEXT_BYTES)
+          if ('bytes' in candidate) {
+            return {
+              bytes: candidate.bytes,
+              mime: candidate.mime,
+              resolvedPath: idxRel,
+              isFallbackHtml: true
+            }
+          }
+          if (candidate.error === 'PERMISSION_DENIED') {
+            return { error: makeErrorResponse(403, 'Forbidden', 'PERMISSION_DENIED', 'Mount permission denied.') }
           }
         }
       }
@@ -414,7 +437,18 @@ export class VirtualSiteServer {
     const resolvedPath = pageRes.resolvedPath ?? pagePath
     const htmlText = textDecoder.decode(pageRes.body)
     const allowScripts = permissions.javascript
-    const transformed = transformHtmlDocument(htmlText, resolvedPath, session.rootRef.path, { allowScripts })
+    const transformed = transformHtmlDocument(htmlText, resolvedPath, session.rootRef.path, {
+      allowScripts,
+      allowedOrigins: permissions.allowedOrigins
+    })
+    for (const blocked of transformed.blockedExternalUrls) {
+      diagnostics.push({
+        url: blocked.url,
+        status: 403,
+        resourceType: blocked.resourceType,
+        error: 'External origin blocked by site permissions'
+      })
+    }
 
     const neededAssets = new Set<string>(transformed.localAssets)
     const stylesheets: BuiltPagePayload['stylesheets'] = []

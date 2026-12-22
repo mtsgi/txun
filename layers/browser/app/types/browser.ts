@@ -12,6 +12,8 @@ export interface BrowserTabHistoryEntry {
   title: string
   localRoot?: FileRef
   localPage?: string
+  /** SPA フォールバック用のサイトエントリー HTML（現在表示ページ `localPage` と独立保持）。 */
+  localEntryPage?: string
   localQuery?: string
   localHash?: string
   localMode?: VirtualSiteMode
@@ -36,6 +38,8 @@ export interface BrowserTab {
   historyIndex: number
   localRoot?: FileRef
   localPage?: string
+  /** SPA フォールバック用のサイトエントリー HTML（現在表示ページ `localPage` と独立保持）。 */
+  localEntryPage?: string
   localQuery?: string
   localHash?: string
   localMode?: VirtualSiteMode
@@ -106,6 +110,7 @@ export interface PersistedBrowserTab {
   historyIndex: number
   localRoot?: FileRef
   localPage?: string
+  localEntryPage?: string
   localQuery?: string
   localHash?: string
   localMode?: VirtualSiteMode

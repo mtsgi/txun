@@ -99,7 +99,8 @@ export function registerCustomDynamicApp(scopeKey: string) {
 
 `start_url` と `scope` は登録時およびナビゲーション時に検証されます。
 
-- **ローカル Web アプリ**: サイト内リンクや History API 遷移が設定済み `scope` の外へ出る場合、または外部 `http(s)://` URL への遷移が発生した場合、独立ウィンドウはページを切り替えず**スコープ外バナー**を表示し、TxunOS 内の通常 Browser タブで開く導線を提供します（ホストブラウザへの離脱は行いません）。
+- **ローカル Web アプリの開始ページと SPA エントリー**: `start_url` のパスが明示的な HTML ファイル（例: `/app.html`）の場合はその HTML を、仮想ルート（例: `/dashboard`）の場合は同一サイトの登録済みプロジェクトの `entryPage`（未登録時は `/index.html`）を SPA フォールバック用のエントリー HTML として独立保持します。これにより SPA モードのローカル Web アプリで仮想ルートを直接開始ページに指定した場合や再読み込み時にも正しく起動します。
+- **ローカル Web アプリのスコープ外遷移**: サイト内リンクや History API 遷移が設定済み `scope` の外へ出る場合、または外部 `http(s)://` URL への遷移が発生した場合、独立ウィンドウはページを切り替えず**スコープ外バナー**を表示し、TxunOS 内の通常 Browser タブで開く導線を提供します（ホストブラウザへの離脱は行いません）。
 - **外部 Web アプリ**: 外部サイトは同一オリジン保護のため `allow-same-origin` なしの opaque sandbox iframe で動作します。そのため、iframe 内部で発生したリンククリックやリダイレクトによるクロスページ遷移は観測できません。外部 Web アプリのスコープ検証は `start_url` と TxunOS 起点の操作のみに適用され、その制約はサイト情報パネルに明示されます。
 
 <a id="permissions-and-shared-storage"></a>
@@ -108,6 +109,7 @@ export function registerCustomDynamicApp(scopeKey: string) {
 Browser と独立 Web アプリは、同じサイト（同一 `siteId`）の**サイト権限**および**ローカル永続データ（[`window.txun.storage`](../api/browser-runtime.md#storage-bridge)）**を共有します。一方で、閲覧履歴とウィンドウ状態は分離されます（独立 Web アプリでの閲覧は Browser の閲覧履歴へ記録されません）。
 
 - **4 状態の権限表示**: サイト情報ポップオーバーおよび Settings の「アプリ」画面では、各権限を「許可」「ブロック」「実行環境の制約により利用不可」「ホスト側の許可が必要」の 4 状態で区別して表示します。
+- **共有ストレージの容量上限と排他制御**: 1 サイトあたりの永続ストレージ上限（1 キー最大 **2 MiB**・サイト合計 **16 MiB**・最大 **1,000 キー**）は、Browser タブ間・Browser と独立 Web アプリ間・複数ホストタブ間の並行書き込みを含め Web Locks（`storageLock`）による一体の排他処理で原子的に判定します。
 - **重複計上の防止**: Settings のストレージ集計では `storageKey` 単位で重複排除するため、同一ローカルサイトが Browser と独立 Web アプリの双方で参照されていても二重計上しません。
 - **安全な削除とタブ間排他**: サイトデータを削除するときは [`resetStorageScope`](../api/devices-storage.md#desktop-storage) と [`registerStorageStopHook`](../api/devices-storage.md#desktop-storage) により、全ブラウザタブで削除対象サイトへの新規起動・セッション復元・タブ複製・遷移を遮断し、起動中の Web アプリウィンドウと Browser ローカルセッションを終了ガード付きで停止してから消去します。終了ガードが拒否・キャンセルされた場合は一切削除しません。
 

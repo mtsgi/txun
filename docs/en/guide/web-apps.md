@@ -99,7 +99,8 @@ export function registerCustomDynamicApp(scopeKey: string) {
 
 Both `start_url` and `scope` are validated on registration and navigation:
 
-- **Local Web Apps**: When an in-site link or History API update targets a path outside `scope`, or points to an external `http(s)://` URL, the standalone window stays on the current page and presents an **Out-of-Scope banner** offering to open the target in a regular TxunOS Browser tab (never leaving TxunOS for the host browser).
+- **Local Web App start page & SPA entry HTML**: When `start_url` points to an explicit HTML file (such as `/app.html`), that file is used as the SPA fallback entry page. When `start_url` points to a virtual route (such as `/dashboard`), TxunOS resolves the site's registered project `entryPage` (or defaults to `/index.html`) separately from the current route so SPA Web Apps launch and reload virtual start routes reliably.
+- **Local Web App out-of-scope transitions**: When an in-site link or History API update targets a path outside `scope`, or points to an external `http(s)://` URL, the standalone window stays on the current page and presents an **Out-of-Scope banner** offering to open the target in a regular TxunOS Browser tab (never leaving TxunOS for the host browser).
 - **External Web Apps**: External sites run inside an opaque-origin sandbox iframe (`allow-same-origin` omitted) to protect the TxunOS host origin. Consequently, internal link navigations or redirects inside an external iframe cannot be observed. Scope enforcement applies strictly to `start_url` and TxunOS-initiated transitions, and this limitation is disclosed in the Site Info panel.
 
 <a id="permissions-and-shared-storage"></a>
@@ -108,6 +109,7 @@ Both `start_url` and `scope` are validated on registration and navigation:
 Browser and standalone Web Apps share **site permissions** and **local persistent data ([`window.txun.storage`](../api/browser-runtime.md#storage-bridge))** per normalized `siteId`, while keeping browsing history and window state separate (standalone Web App visits are not written to Browser history).
 
 - **Four-state permissions**: Both Site Info and Settings -> Apps distinguish `Allowed`, `Blocked`, `Unavailable (sandbox restriction)`, and `Requires host permission`.
+- **Atomic shared storage quotas**: Per-site limits (**2 MiB** per key, **16 MiB** total per site, **1,000 keys** max) are enforced atomically under exclusive Web Locks (`storageLock`), preventing quota races across concurrent Browser tabs, standalone Web Apps, and multiple host browser tabs.
 - **No double counting**: Settings deduplicates storage usage by `storageKey` so shared site data is counted once across Browser and standalone Web Apps.
 - **Cross-tab safe deletion**: Clearing shared site data invokes [`resetStorageScope`](../api/devices-storage.md#desktop-storage) and [`registerStorageStopHook`](../api/devices-storage.md#desktop-storage) to block new launches, session restore, tab duplication, tab moves, and navigation across all tabs while stopping active Web App windows and Browser local sessions through close guards. Cancelling or vetoing any close guard aborts deletion cleanly.
 

@@ -87,7 +87,7 @@ body {
 <a id="persist-storage"></a>
 ## 3. Persist Data with `window.txun.storage` & Export with `window.txun.files`
 
-Local sites persist state through [`window.txun.storage`](../api/browser-runtime.md#storage-bridge) and perform user-confirmed file exports through [`window.txun.files`](../api/browser-runtime.md#files-bridge). Below is the type-checked core logic for `app.js`:
+Local sites persist state through [`window.txun.storage`](../api/browser-runtime.md#storage-bridge) (up to 2 MiB per key, 16 MiB total per site, and 1,000 keys; exceeding writes reject with `QuotaExceededError`) and perform user-confirmed file exports through [`window.txun.files`](../api/browser-runtime.md#files-bridge). Below is the type-checked core logic for `app.js`:
 
 ```ts title="/sites/quick-memo/app.js (type-checked core logic)" sample="browser-runtime-memo-app"
 /** オフライン ToDo / メモアプリ用スクリプト例（app.js）。 */

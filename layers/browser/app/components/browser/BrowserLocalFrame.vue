@@ -2,18 +2,30 @@
 import IsolatedHtmlPreview from '#layers/txunos-core/app/components/IsolatedHtmlPreview.vue'
 import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
 import { joinFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
-import { useBrowserStore } from '../../stores/browser'
+import { normalizeLocalEntryPage, useBrowserStore } from '../../stores/browser'
 import type { VirtualSiteMode } from '../../types/runtime'
 import { formatVirtualLocalUrl, makeLocalSiteId } from '../../utils/address'
+import { isHtmlPath } from '../../utils/mime'
 import { buildDoubleNestedSandboxSrcdoc } from '../../runtime/sandbox-document'
 import { SandboxBridgeController } from '../../runtime/sandbox-bridge'
 import type { BuiltPagePayload } from '../../runtime/virtual-server'
+
+interface OwnedLoadRuntime {
+  readonly token: number
+  readonly sessionId: string
+  readonly siteId: string
+  bridge: SandboxBridgeController | null
+  payload: BuiltPagePayload | null
+  unregisterRuntime: (() => void) | null
+  disposed: boolean
+}
 
 const props = defineProps<{
   windowId: string
   tabId: string
   rootRef: FileRef
   pagePath: string
+  entryPage?: string
   query?: string
   hash?: string
   mode: VirtualSiteMode
@@ -46,6 +58,11 @@ const siteId = computed(() => makeLocalSiteId(props.rootRef.mountId, props.rootR
 const permissions = computed(() => browser.getPermissions(siteId.value, 'local'))
 const permissionGen = computed(() => browser.getPermissionGeneration(siteId.value))
 const mountInfo = computed(() => fs.mounts.value.find(m => m.id === props.rootRef.mountId))
+const resolvedEntryPage = computed(() => {
+  if (props.entryPage) return normalizeLocalEntryPage(props.entryPage)
+  if (props.pagePath && isHtmlPath(props.pagePath)) return props.pagePath.startsWith('/') ? props.pagePath : `/${props.pagePath}`
+  return '/index.html'
+})
 
 const frameRef = ref<HTMLIFrameElement | null>(null)
 const srcdoc = shallowRef<string | undefined>()
@@ -55,60 +72,94 @@ const loadError = ref<string | null>(null)
 const needsMountAuth = ref(false)
 const frameKey = ref(0)
 
-let activePayload: BuiltPagePayload | null = null
-let activeBridge: SandboxBridgeController | null = null
-let activeSessionId: string | null = null
-let unregisterRuntime: (() => void) | null = null
+let activeRuntime: OwnedLoadRuntime | null = null
+let activeFrameToken = 0
 let renderCounter = 0
+let isUnmounted = false
 let suppressedReloadKey: string | null = null
 let lastLoadSignature = ''
 
 function canRunVirtualSandbox(): boolean {
   if (props.forceSingleHtml || browser.settings.preferSingleHtmlFallback) return false
-  if (typeof DOMParser === 'undefined' || typeof MessageChannel === 'undefined' || typeof Blob === 'undefined') return false
+  if (typeof MessageChannel === 'undefined' || typeof Blob === 'undefined') return false
   return true
 }
 
-function teardownRuntime(): void {
-  activeBridge?.dispose()
-  activeBridge = null
-  if (activeSessionId) {
-    browser.getVirtualServer().revokeSession(activeSessionId)
-    activeSessionId = null
+/** 指定された読み込み処理が所有するセッション・ブリッジ・ランタイム登録のみを破棄する。 */
+function disposeOwnedRuntime(owned: OwnedLoadRuntime | null): void {
+  if (!owned || owned.disposed) return
+  owned.disposed = true
+  owned.bridge?.dispose()
+  owned.bridge = null
+  browser.getVirtualServer().revokeSession(owned.sessionId)
+  owned.unregisterRuntime?.()
+  owned.unregisterRuntime = null
+  owned.payload = null
+  if (activeRuntime === owned) {
+    activeRuntime = null
   }
-  unregisterRuntime?.()
-  unregisterRuntime = null
-  activePayload = null
+}
+
+/** 進行中のすべての非同期読み込みを無効化し、現在のアクティブランタイムを破棄する。 */
+function invalidateCurrentRuntime(clearView = true): void {
+  renderCounter++
+  disposeOwnedRuntime(activeRuntime)
+  if (clearView) {
+    srcdoc.value = undefined
+    singleHtmlDoc.value = undefined
+    usingFallback.value = false
+    activeFrameToken = 0
+  }
+}
+
+function isLoadStillCurrent(token: number, targetSiteId: string, targetGeneration?: number): boolean {
+  if (isUnmounted || token !== renderCounter) return false
+  if (props.suspended || props.lazy) return false
+  if (siteId.value !== targetSiteId) return false
+  if (browser.isSiteResetting(targetSiteId)) return false
+  if (targetGeneration !== undefined && browser.getPermissionGeneration(targetSiteId) !== targetGeneration) return false
+  return true
 }
 
 async function authorizeMount(): Promise<void> {
   if (!mountInfo.value) return
   try {
     const result = await fs.refreshPermission(mountInfo.value.id)
+    if (isUnmounted) return
     if (result === 'granted') {
       needsMountAuth.value = false
       await loadSite()
     }
   } catch {
-    needsMountAuth.value = true
+    if (!isUnmounted) needsMountAuth.value = true
   }
 }
 
 async function loadSite(): Promise<void> {
+  if (isUnmounted) return
   const token = ++renderCounter
-  teardownRuntime()
+  disposeOwnedRuntime(activeRuntime)
   srcdoc.value = undefined
   singleHtmlDoc.value = undefined
   usingFallback.value = false
   loadError.value = null
   needsMountAuth.value = false
+  activeFrameToken = 0
+
+  const targetRootRef: FileRef = { mountId: props.rootRef.mountId, path: props.rootRef.path }
+  const targetSiteId = siteId.value
+  const targetPagePath = props.pagePath || '/'
+  const targetEntryPage = resolvedEntryPage.value
+  const targetQuery = props.query ?? ''
+  const targetHash = props.hash ?? ''
+  const targetMode = props.mode
 
   if (props.suspended || props.lazy) {
     emit('loadingChange', false)
     return
   }
 
-  if (browser.isSiteResetting(siteId.value)) {
+  if (browser.isSiteResetting(targetSiteId)) {
     loadError.value = t('apps.browser.siteDataResetBlocked')
     emit('loadingChange', false)
     return
@@ -116,10 +167,10 @@ async function loadSite(): Promise<void> {
 
   if (!fs.isRestored.value) {
     await fs.restoreMounts().catch(() => {})
-    if (token !== renderCounter) return
+    if (!isLoadStillCurrent(token, targetSiteId)) return
   }
 
-  const mount = fs.mounts.value.find(m => m.id === props.rootRef.mountId)
+  const mount = fs.mounts.value.find(m => m.id === targetRootRef.mountId)
   if (!mount) {
     loadError.value = t('apps.browser.previewFailed')
     emit('loadingChange', false)
@@ -136,18 +187,19 @@ async function loadSite(): Promise<void> {
   // Q21: 仮想配信が利用できない環境または明示フォールバック時は、検証済み単一 HTML プレビューへフォールバック
   if (!canRunVirtualSandbox()) {
     try {
-      const targetPath = props.pagePath === '/' ? '/index.html' : props.pagePath
-      const absPath = joinFsPath(props.rootRef.path, targetPath)
-      const html = await fs.readTextFile({ mountId: props.rootRef.mountId, path: absPath })
-      if (token !== renderCounter) return
+      const targetPath = targetPagePath === '/' ? targetEntryPage : targetPagePath
+      const absPath = joinFsPath(targetRootRef.path, targetPath)
+      const html = await fs.readTextFile({ mountId: targetRootRef.mountId, path: absPath })
+      if (!isLoadStillCurrent(token, targetSiteId)) return
       usingFallback.value = true
       singleHtmlDoc.value = html
+      activeFrameToken = token
       frameKey.value++
     } catch {
-      if (token !== renderCounter) return
+      if (!isLoadStillCurrent(token, targetSiteId)) return
       loadError.value = t('apps.browser.previewFailed')
     } finally {
-      if (token === renderCounter) emit('loadingChange', false)
+      if (!isUnmounted && token === renderCounter) emit('loadingChange', false)
     }
     return
   }
@@ -163,23 +215,42 @@ async function loadSite(): Promise<void> {
   const perm = permissions.value
   const virtualServer = browser.getVirtualServer()
   const session = virtualServer.createSession({
-    siteId: siteId.value,
-    rootRef: props.rootRef,
-    entryPage: props.pagePath === '/' ? '/index.html' : props.pagePath,
-    mode: props.mode,
+    siteId: targetSiteId,
+    rootRef: targetRootRef,
+    entryPage: targetEntryPage,
+    mode: targetMode,
     permissionGeneration: generation
   })
-  activeSessionId = session.sessionId
 
-  unregisterRuntime = browser.registerActiveRuntime({
+  // この非同期読み込み固有の所有オブジェクトを作成（他世代・新読み込みのリソースと完全分離）
+  const owned: OwnedLoadRuntime = {
+    token,
+    sessionId: session.sessionId,
+    siteId: targetSiteId,
+    bridge: null,
+    payload: null,
+    unregisterRuntime: null,
+    disposed: false
+  }
+  activeRuntime = owned
+
+  owned.unregisterRuntime = browser.registerActiveRuntime({
     id: `${props.windowId}:${props.tabId}:${session.sessionId}`,
-    siteId: siteId.value,
+    siteId: targetSiteId,
     kind: props.isWebApp ? 'web-app' : 'browser-tab',
     windowId: props.windowId,
     stop: async () => {
-      teardownRuntime()
-      srcdoc.value = undefined
-      singleHtmlDoc.value = undefined
+      const wasCurrent = renderCounter === owned.token
+      if (wasCurrent) {
+        renderCounter++
+      }
+      disposeOwnedRuntime(owned)
+      if (!isUnmounted && (wasCurrent || activeFrameToken === owned.token)) {
+        srcdoc.value = undefined
+        singleHtmlDoc.value = undefined
+        activeFrameToken = 0
+        emit('loadingChange', false)
+      }
       return true
     }
   })
@@ -188,57 +259,70 @@ async function loadSite(): Promise<void> {
     const payload = await virtualServer.buildPagePayload(
       session.sessionId,
       generation,
-      props.pagePath || '/',
+      targetPagePath,
       perm
     )
-    if (token !== renderCounter) {
-      teardownRuntime()
+    if (owned.disposed || !isLoadStillCurrent(token, targetSiteId, generation)) {
+      disposeOwnedRuntime(owned)
       return
     }
-    activePayload = payload
+
+    owned.payload = payload
     if (payload.title) emit('title', payload.title)
 
-    const virtualUrl = formatVirtualLocalUrl(props.rootRef, props.pagePath, props.query, props.hash)
+    const virtualUrl = formatVirtualLocalUrl(targetRootRef, targetPagePath, targetQuery, targetHash)
     const docHtml = buildDoubleNestedSandboxSrcdoc(payload, {
       sessionId: session.sessionId,
       generation,
-      siteId: siteId.value,
+      siteId: targetSiteId,
       virtualUrl,
-      pathname: props.pagePath || '/',
-      search: props.query ?? '',
-      hash: props.hash ?? '',
+      pathname: targetPagePath,
+      documentBasePath: payload.resolvedPath,
+      search: targetQuery,
+      hash: targetHash,
       permissions: perm
     })
 
     if (perm.javascript) {
-      activeBridge = new SandboxBridgeController(
+      const isOwnedCurrent = () => !owned.disposed && !isUnmounted && token === renderCounter && activeRuntime === owned
+      owned.bridge = new SandboxBridgeController(
         virtualServer,
         session.sessionId,
         generation,
-        siteId.value,
+        targetSiteId,
         fileDialog,
         {
           readFileBlob: ref => fs.readFileBlob(ref),
           writeFile: (ref, content, options) => fs.writeFile(ref, content, options)
         },
         {
-          getPermissions: () => browser.getPermissions(siteId.value, 'local'),
-          getCurrentGeneration: () => browser.getPermissionGeneration(siteId.value),
-          onTitle: title => emit('title', title),
-          onNavigateLocal: (path, query, hash) => emit('navigateLocal', { path, query, hash }),
-          onNavigateExternal: url => emit('navigateExternal', url),
+          getPermissions: () => browser.getPermissions(targetSiteId, 'local'),
+          getCurrentGeneration: () => browser.getPermissionGeneration(targetSiteId),
+          onTitle: (title) => {
+            if (isOwnedCurrent()) emit('title', title)
+          },
+          onNavigateLocal: (path, query, hash) => {
+            if (isOwnedCurrent()) emit('navigateLocal', { path, query, hash })
+          },
+          onNavigateExternal: (url) => {
+            if (isOwnedCurrent()) emit('navigateExternal', url)
+          },
           onHistoryChange: (mode, path, query, hash) => {
+            if (!isOwnedCurrent()) return
             suppressedReloadKey = `${path}|${query}`
             emit('historyChange', { mode, path, query, hash })
           },
-          onActivity: active => emit('activity', active),
+          onActivity: (active) => {
+            if (isOwnedCurrent()) emit('activity', active)
+          },
           onConsole: (entry) => {
-            if (props.visible) browser.appendConsoleLog(props.tabId, entry)
+            if (isOwnedCurrent() && props.visible) browser.appendConsoleLog(props.tabId, entry)
           },
           onNetwork: (entry) => {
-            if (props.visible) browser.appendNetworkLog(props.tabId, entry)
+            if (isOwnedCurrent() && props.visible) browser.appendNetworkLog(props.tabId, entry)
           },
           onReady: (title) => {
+            if (!isOwnedCurrent()) return
             if (title) emit('title', title)
             emit('loadingChange', false)
           },
@@ -251,22 +335,39 @@ async function loadSite(): Promise<void> {
       emit('loadingChange', false)
     }
 
+    if (owned.disposed || !isLoadStillCurrent(token, targetSiteId, generation)) {
+      disposeOwnedRuntime(owned)
+      return
+    }
+
+    activeFrameToken = token
     srcdoc.value = docHtml
     frameKey.value++
   } catch (error) {
-    if (token !== renderCounter) return
-    teardownRuntime()
+    // 古い処理の失敗時は自分自身のリソースのみを破棄し、新しいページのエラーやローディング状態を絶対に上書きしない
+    disposeOwnedRuntime(owned)
+    if (isUnmounted || token !== renderCounter) return
     loadError.value = error instanceof Error ? error.message : t('apps.browser.previewFailed')
     emit('loadingChange', false)
   }
 }
 
 function onOuterIframeLoad(): void {
-  if (!activeBridge || !activePayload || !frameRef.value) {
-    emit('loadingChange', false)
+  const owned = activeRuntime
+  if (
+    isUnmounted
+    || !owned
+    || owned.disposed
+    || owned.token !== renderCounter
+    || owned.token !== activeFrameToken
+    || !owned.bridge
+    || !owned.payload
+    || !frameRef.value
+  ) {
+    if (!isUnmounted && (!owned || !owned.bridge)) emit('loadingChange', false)
     return
   }
-  activeBridge.attach(frameRef.value, activePayload)
+  owned.bridge.attach(frameRef.value, owned.payload)
 }
 
 const viewportStyle = computed(() => {
@@ -284,6 +385,7 @@ watch(
     () => props.rootRef.mountId,
     () => props.rootRef.path,
     () => props.pagePath,
+    resolvedEntryPage,
     () => props.query,
     () => props.mode,
     () => props.revision,
@@ -297,6 +399,7 @@ watch(
     const baseSig = [
       props.rootRef.mountId,
       props.rootRef.path,
+      resolvedEntryPage.value,
       props.mode,
       props.revision,
       props.suspended,
@@ -317,7 +420,10 @@ watch(
   { immediate: true }
 )
 
-onBeforeUnmount(teardownRuntime)
+onBeforeUnmount(() => {
+  isUnmounted = true
+  invalidateCurrentRuntime(true)
+})
 </script>
 
 <template>

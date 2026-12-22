@@ -53,7 +53,7 @@ txun://local/<encodedMountId>/<encodedRootSegments...>/~/<encodedPagePath>[?quer
 
 The virtual HTTP engine uses mature parsers to rewrite and serve local resources on demand:
 
-- **HTML**: Parsed with native `DOMParser`. When JavaScript is disabled in site permissions, `<script>` tags and `on*` event attributes are stripped and the frame runs under `script-src 'none'`.
+- **HTML**: Parsed in the trusted parent with `parse5`, a pure-JavaScript WHATWG HTML5 parser that never instantiates browser DOM or triggers speculative network requests. Before constructing the sandbox, the transformer strips `<base>`, `<meta http-equiv="content-security-policy|refresh">`, resource hints (`preload`, `modulepreload`, `prefetch`, `dns-prefetch`, `preconnect`, `icon`, `manifest`), nested iframe/plugin fetch attributes, and external URLs outside the site allowlist. Trusted bootstrap runs before any user `<head>` or `<body>` markup. When JavaScript is disabled for a site, `<script>` tags and `on*` event attributes are stripped and the frame runs purely statically under `script-src 'none'`.
 - **CSS**: Parsed with `postcss` and `postcss-value-parser` to inline local `@import` rules (with cycle and depth guards) and resolve `url(...)` assets.
 - **JavaScript / ES Modules**: Parsed with `acorn` AST to rewrite static `import`, `export ... from`, circular dependencies, re-exports, `import.meta.url`, and dynamic `import()` chunks using an initial Import Map plus an on-demand Blob URL loader.
 - **Local `fetch` / `XMLHttpRequest`**: Relative and root-relative URLs route over `MessageChannel` RPC into the virtual HTTP engine, returning accurate MIME types and 404 statuses.
@@ -61,14 +61,15 @@ The virtual HTTP engine uses mature parsers to rewrite and serve local resources
 <a id="static-and-spa"></a>
 ## Static Mode, SPA Mode & Vite-Built Apps
 
-Delivery mode can be toggled per site:
+Delivery mode can be toggled per site, and each virtual session tracks the **site entry HTML (`entryPage`)** independently from the **currently displayed virtual route (`pagePath`)**:
 
 - **Static mode**: Serves exact matching files (and directory `index.html`) and returns `404` for every missing path.
-- **SPA mode**: Falls back to root `index.html` strictly for page navigation requests. Missing explicit assets (`.js`, `.css`, `.json`, images, fonts, etc.) always return `404`.
+- **SPA mode**: Falls back to the site's actual entry HTML (a registered project's `entryPage`, or the preserved start HTML / default `/index.html` for unregistered sites) strictly for page navigation requests. Because `entryPage` is preserved across tab duplication, cross-window moves, session restore, and standalone Web App launch, directly opening, reloading, or navigating Back/Forward on virtual routes works reliably.
+- **Entry-HTML-anchored relative assets & 404 safety**: After an SPA fallback, relative asset resolution for HTML, CSS, JS, and runtime `fetch`/`XHR` is anchored to the resolved entry HTML rather than the virtual route segment. Missing explicit assets (`.js`, `.css`, `.json`, images, fonts, etc.) and non-navigation requests always return `404`.
 - **Pre-built frontend bundles**: Supports Vite-built Vue and React applications (static and dynamic split chunks, `import.meta.url` assets, hash routing, and History API routing). Node.js servers, SSR, and build servers are out of scope.
 
 > [!NOTE]
-> `history.pushState` and `history.replaceState` synchronize the virtual pathname with the TxunOS Browser address bar and tab history without modifying the host browser URL. Read the virtual path through [`window.txun.location`](../api/browser-runtime.md#location-and-lifecycle) or your router.
+> `history.pushState` and `history.replaceState` synchronize the virtual pathname with the TxunOS Browser address bar and tab history without modifying the host browser URL. Because full standard `window.location` compatibility is not possible inside an opaque sandbox, read the virtual path through [`window.txun.location`](../api/browser-runtime.md#location-and-lifecycle) or your router.
 
 <a id="livereload-and-devtools"></a>
 ## Live Reload & DevTools
@@ -82,19 +83,20 @@ Delivery mode can be toggled per site:
 - DevTools never inspects external website DOM, Console, or Network, and does not include full DOM/CSS inspectors or JS breakpoints.
 
 <a id="offline-and-limits"></a>
-## Offline Execution, Fallback & Limitations
+## Offline Execution, Downloads & Limitations
 
 - **Offline support**: Once the OS app shell and `/_nuxt/` bundles are cached by the Service Worker, OPFS local sites and local Web Apps run fully offline.
+- **Conflict-safe streaming downloads**: Browser downloads stream directly into Core FS (default `txunos-default:/Downloads`) via `ReadableStream` without buffering all chunks in memory. When a filename already exists, Browser preserves the existing file and saves under a numbered name (`name (1).ext`) by default, handling concurrent download races, cancellations, and write failures without corrupting existing files. Explicit overwrite flows confirm through Core's shared dialog.
 - **Single-HTML fallback**: When virtual delivery is unavailable (or fallback mode is preferred in settings), Browser falls back to the verified single-HTML preview ([`IsolatedHtmlPreview`](../api/components.md#isolated-html-preview)). If sandbox isolation cannot be guaranteed at all, execution is refused.
 - **Browser & sandbox constraints**:
 
 | Capability | Local Site (Double Opaque Sandbox) | External Website (Opaque Iframe) |
 | --- | --- | --- |
 | URL, title & history | Fully synchronized with virtual location | Initial URL only; internal navigations, title, and load success are unobservable |
-| Persistent storage | [`window.txun.storage`](../api/browser-runtime.md#storage-bridge) (per-site, shared with Web Apps) | Cookies/IndexedDB blocked by opaque sandbox; host browser storage cannot be managed |
-| External network | Blocked by default; exact-origin CSP allowlist (blocks disallowed redirects) | Governed by host browser iframe policy |
+| Persistent storage | [`window.txun.storage`](../api/browser-runtime.md#storage-bridge) (per-site, 16 MiB total, shared with Web Apps) | Cookies/IndexedDB blocked by opaque sandbox; host browser storage cannot be managed |
+| External network | Blocked by default; exact-origin allowlist enforced in both `parse5` transform and CSP (including 302 redirects) | Governed by host browser iframe policy |
 | Camera / Microphone | Unavailable (`SecurityError` in opaque origin; explicitly shown) | Depends on host browser permission and non-opaque origin policies |
-| File pick & downloads | [`window.txun.files`](../api/browser-runtime.md#files-bridge) and Browser downloads integrated with Core FS | Internal cross-origin iframe pickers/downloads cannot be intercepted |
+| File pick & downloads | [`window.txun.files`](../api/browser-runtime.md#files-bridge) and Browser downloads (conflict-safe streaming into Core FS) | Internal cross-origin iframe pickers/downloads cannot be intercepted |
 | Auto-suspend protection | Input/playback detection + configurable auto-suspend | Always protected from auto-suspend because internal state cannot be observed |
 
 See [Web App Registration and Execution](./web-apps.md#overview) for standalone windows and shared storage, [Browser Runtime API](../api/browser-runtime.md#overview) for exact `window.txun` types, and [Building a Local Web App](../cookbook/local-web-app.md#prepare-project) for a step-by-step tutorial.

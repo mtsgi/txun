@@ -39,7 +39,7 @@ Every async bridge call (`storage`, `files`, local `fetch`) travels over a priva
 2. `generation` matches the site's current permission generation.
 3. Neither the site's storage scope nor `browser` is currently undergoing a storage reset (`resetting`).
 
-Closing a tab, changing the root directory, updating site permissions, or clearing site data immediately invalidates older sessions and generations so in-flight or stale requests reject with `SecurityError` or `AbortError`.
+Closing a tab, unmounting, suspending, changing the root directory, updating site permissions, or clearing site data immediately invalidates older sessions and generations. Each asynchronous page load owns its own session and bridge instance, so a stale load completing or failing late disposes only its own resources without clobbering newer loads or resurrecting iframes, and stale RPC calls reject with `SecurityError` or `AbortError`.
 
 <a id="storage-bridge"></a>
 ## `window.txun.storage` (Per-Site Persistence)
@@ -47,7 +47,12 @@ Closing a tab, changing the root directory, updating site permissions, or cleari
 `TxunStorageBridge` exposes an asynchronous key-value store backed by Core's [`useAppStorage`](./devices-storage.md#desktop-storage) under a per-site namespace (`browser-site:<siteHash>`).
 
 - Standard `window.localStorage` and `window.indexedDB` are blocked or non-persistent inside opaque origins; use `window.txun.storage` for site persistence. Full compatibility with standard Storage APIs is not guaranteed.
-- Limits: **2 MiB** per value and **1,000 keys** per site. Exceeding limits rejects the call.
+- **Quotas & key limits**:
+  - Maximum per-key value size: **2 MiB** (UTF-8 byte length)
+  - Maximum total size per site: **16 MiB** (sum of UTF-8 value byte lengths across all keys)
+  - Maximum keys per site: **1,000 keys**
+- **Update accounting & atomic locking**: Updating an existing key subtracts its previous byte length before evaluating the 16 MiB limit. Quota verification and persistence run atomically under exclusive Web Locks (`storageLock`) plus an in-process queue, preventing concurrent writes across Browser tabs, standalone Web Apps, and multiple host browser tabs from exceeding the quota.
+- **Over-quota behavior**: Writes exceeding any limit reject with `QuotaExceededError` (`DOMException`) without corrupting existing data. If stored data already exceeds 16 MiB, TxunOS never auto-deletes existing keys; only new keys or growing updates are rejected while non-growing updates, `removeItem()`, and `clear()` remain permitted.
 - Shared seamlessly between regular Browser tabs and standalone Web Apps for the same `siteId`.
 
 ```ts title="Using window.txun.storage" sample="browser-runtime-storage"
@@ -103,12 +108,13 @@ export async function importAndExportMarkdown(): Promise<string | null> {
 <a id="security-and-differences"></a>
 ## Sandbox Boundary, Permission Errors & Web API Differences
 
-- **Double-nested opaque sandbox**: Both outer and inner `<iframe sandbox="allow-scripts" srcdoc>` elements share matching strict CSP directives (`default-src 'none'`, `frame-src 'none'`, `worker-src 'none'`, `object-src 'none'`, `form-action 'none'`, `base-uri 'none'`) with `allow-same-origin` omitted.
-- **Exact-origin external allowlist**: By default only `connect-src blob:` is permitted and all external network requests are blocked. Only exact origins explicitly added by the user (e.g. `https://api.example.com`) are granted in CSP. Requests execute directly from the sandbox rather than through a parent proxy—never bypassing CORS and never attaching TxunOS cookies or credentials. Disallowed HTTP 302 redirect targets are blocked by Chromium CSP.
+- **Zero-network HTML parsing & double-nested opaque sandbox**: Parent HTML transformation runs with pure-JS `parse5`, guaranteeing zero speculative network fetches before the sandbox is built. Both outer and inner `<iframe sandbox="allow-scripts" srcdoc>` elements share matching strict CSP directives (`default-src 'none'`, `frame-src 'none'`, `worker-src 'none'`, `object-src 'none'`, `form-action 'none'`, `base-uri 'none'`) with `allow-same-origin` omitted, and trusted bootstrap executes before any user `<head>` or `<body>` markup.
+- **Exact-origin external allowlist**: By default only `connect-src blob:` is permitted and all external network requests are blocked. Only exact origins explicitly added by the user (e.g. `https://api.example.com`) are permitted by `parse5` filtering and CSP. Requests execute directly from the sandbox rather than through a parent proxy—never bypassing CORS and never attaching TxunOS cookies or credentials. Disallowed HTTP 302 redirect targets are blocked by Chromium CSP.
 - **WebRTC & media devices**: Trusted bootstrap disables `RTCPeerConnection` globals in the initial window. Because `navigator.mediaDevices.getUserMedia` throws `SecurityError` inside opaque origins by browser specification, camera and microphone are transparently displayed as unavailable.
 - **Error semantics**:
   - Local `fetch` / `XMLHttpRequest` with `localFetch` disabled rejects with `TypeError`.
   - Disallowed external `fetch` rejects with `TypeError` and CSP enforcement.
+  - Storage writes exceeding the 2 MiB per-key, 16 MiB per-site total, or 1,000-key limits reject with `QuotaExceededError` (`DOMException`).
   - Stale `window.txun.*` calls after session end, permission change, or site data reset reject with `SecurityError` or `AbortError`.
 
 See [Local Web Development](../guide/local-web-development.md#overview) and [Web App Registration and Execution](../guide/web-apps.md#overview) for full workflow guidance.

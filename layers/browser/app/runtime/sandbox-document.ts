@@ -8,6 +8,8 @@ export interface SandboxDocumentConfig {
   siteId: string
   virtualUrl: string
   pathname: string
+  /** 実際に配信された HTML（SPA フォールバック時はエントリー HTML）のサイト内パス。相対リソース解決基準。 */
+  documentBasePath?: string
   search: string
   hash: string
   permissions: SitePermissions
@@ -60,7 +62,7 @@ export function buildSandboxCsp(permissions: SitePermissions, allowScripts = per
  * WebRTC 遮断、MessageChannel ハンドシェイク、Import Map + Blob URL 解決、
  * fetch/XHR/DOM/History/Navigation シム、`window.txun` ブリッジ、DevTools テレメトリを担う。
  */
-function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
+function buildInnerBootstrapScript(config: SandboxDocumentConfig, resolvedDocumentPath: string): string {
   const allowedOrigins = config.permissions.allowedOrigins
     .map(origin => normalizeHttpOrigin(origin))
     .filter((origin): origin is string => Boolean(origin))
@@ -71,6 +73,7 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
     siteId: config.siteId,
     virtualUrl: config.virtualUrl,
     pathname: config.pathname,
+    documentBasePath: config.documentBasePath || resolvedDocumentPath || config.pathname || '/index.html',
     search: config.search,
     hash: config.hash,
     allowedOrigins,
@@ -82,6 +85,7 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
   const CFG = ${bootMeta};
   const TXUN_ORIGIN = 'https://txun.local';
   const MOD_PREFIX = '@txun-local';
+  const DOC_BASE_PATH = CFG.documentBasePath || CFG.pathname || '/index.html';
 
   // 1. ユーザーコード実行前に WebRTC の主要入口を凍結遮断する
   for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'mozRTCPeerConnection', 'RTCDataChannel']) {
@@ -239,7 +243,7 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
         sendEvent({ kind: 'network', url: localPath, method, status: 'blocked', durationMs: 0, resourceType: 'fetch', error: 'Local fetch blocked', timestamp: Date.now() });
         throw new TypeError('Local resource fetch is disabled by site permissions.');
       }
-      const res = await rpc('fetch', { path: localPath, basePath: locState.pathname, method });
+      const res = await rpc('fetch', { path: localPath, basePath: DOC_BASE_PATH, method });
       const bodyBytes = res.body instanceof ArrayBuffer ? new Uint8Array(res.body) : new Uint8Array(0);
       return new Response(bodyBytes, { status: res.status, statusText: res.statusText, headers: res.headers });
     }
@@ -286,7 +290,7 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
       }
       const localPath = this.__txunLocal;
       const method = this.__txunMethod || 'GET';
-      rpc('fetch', { path: localPath, basePath: locState.pathname, method }).then((res) => {
+      rpc('fetch', { path: localPath, basePath: DOC_BASE_PATH, method }).then((res) => {
         const bytes = res.body instanceof ArrayBuffer ? new Uint8Array(res.body) : new Uint8Array(0);
         const text = new TextDecoder().decode(bytes);
         const responseVal = this.responseType === 'arraybuffer'
@@ -336,7 +340,7 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
     }
     const res = await rpc('module', {
       specifier: localPath,
-      basePath: basePath || locState.pathname,
+      basePath: basePath || DOC_BASE_PATH,
       loadedKeys: Array.from(initialModuleMap.keys())
     });
     const entryKey = res.entryKey;
@@ -376,17 +380,31 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
     return modPromise;
   };
 
-  // 8. 動的ローカル資産のオンデマンド解決（img / audio / video / source / link）
+  // 8. 動的ローカル資産のオンデマンド解決（img / audio / video / source / svg）
   async function loadAssetBlobUrl(rawPath) {
     const localPath = resolveLocalPath(rawPath);
     if (localPath === null) return null;
     if (assetBlobMap.has(localPath)) return assetBlobMap.get(localPath);
-    const res = await rpc('asset', { path: localPath, basePath: locState.pathname });
+    const res = await rpc('asset', { path: localPath, basePath: DOC_BASE_PATH });
     if (res.status !== 200 || !(res.body instanceof ArrayBuffer)) return null;
     const url = trackBlob(new Blob([res.body], { type: res.mime || 'application/octet-stream' }));
     assetBlobMap.set(localPath, url);
     if (res.resolvedPath) assetBlobMap.set(res.resolvedPath, url);
     return url;
+  }
+
+  function hydrateSrcset(el, rawSrcset) {
+    const parts = rawSrcset.split(',').map(s => s.trim()).filter(Boolean);
+    Promise.all(parts.map(async (part) => {
+      const idx = part.search(/\\s/);
+      const pathPart = idx === -1 ? part : part.slice(0, idx);
+      const desc = idx === -1 ? '' : part.slice(idx).trim();
+      const url = assetBlobMap.get(pathPart) || await loadAssetBlobUrl(pathPart);
+      return url ? (desc ? url + ' ' + desc : url) : '';
+    })).then((resolved) => {
+      const joined = resolved.filter(Boolean).join(', ');
+      if (joined) el.setAttribute('srcset', joined);
+    }).catch(() => {});
   }
 
   function hydrateElement(el) {
@@ -405,7 +423,26 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
       if (cached) el.setAttribute('poster', cached);
       else void loadAssetBlobUrl(dataPoster).then((url) => { if (url) el.setAttribute('poster', url); });
     }
-    if (['IMG', 'AUDIO', 'VIDEO', 'SOURCE'].includes(el.tagName)) {
+    const dataSrcset = el.getAttribute('data-txun-srcset');
+    if (dataSrcset) {
+      el.removeAttribute('data-txun-srcset');
+      hydrateSrcset(el, dataSrcset);
+    }
+    const dataHref = el.getAttribute('data-txun-href');
+    if (dataHref) {
+      el.removeAttribute('data-txun-href');
+      const cached = assetBlobMap.get(dataHref);
+      if (cached) el.setAttribute('href', cached);
+      else void loadAssetBlobUrl(dataHref).then((url) => { if (url) el.setAttribute('href', url); });
+    }
+    const dataXlinkHref = el.getAttribute('data-txun-xlink-href');
+    if (dataXlinkHref) {
+      el.removeAttribute('data-txun-xlink-href');
+      const cached = assetBlobMap.get(dataXlinkHref);
+      if (cached) el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', cached);
+      else void loadAssetBlobUrl(dataXlinkHref).then((url) => { if (url) el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url); });
+    }
+    if (['IMG', 'AUDIO', 'VIDEO', 'SOURCE', 'TRACK'].includes(el.tagName)) {
       const raw = el.getAttribute('src');
       if (raw && resolveLocalPath(raw) !== null) {
         el.removeAttribute('src');
@@ -423,7 +460,7 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
           if (node.nodeType !== 1) continue;
           hydrateElement(node);
           if (node.querySelectorAll) {
-            for (const child of node.querySelectorAll('img,audio,video,source,[data-txun-src],[data-txun-poster]')) {
+            for (const child of node.querySelectorAll('img,audio,video,source,track,[data-txun-src],[data-txun-poster],[data-txun-srcset],[data-txun-href],[data-txun-xlink-href]')) {
               hydrateElement(child);
             }
           }
@@ -550,10 +587,10 @@ function buildInnerBootstrapScript(config: SandboxDocumentConfig): string {
     }
 
     // DOM 内の初期ローカル資産を解決し、動的追加も監視開始
-    for (const el of document.querySelectorAll('[data-txun-src],[data-txun-poster]')) {
+    for (const el of document.querySelectorAll('[data-txun-src],[data-txun-poster],[data-txun-srcset],[data-txun-href],[data-txun-xlink-href]')) {
       hydrateElement(el);
     }
-    domObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'poster'] });
+    domObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'poster', 'srcset', 'href', 'xlink:href'] });
 
     // ES Modules 用 Import Map 生成
     const modules = boot.modules || {};
@@ -680,12 +717,37 @@ export function buildDoubleNestedSandboxSrcdoc(
         const dataUrl = payload.staticDataUrls[path]
         return dataUrl ? `poster="${escapeHtmlAttr(dataUrl)}"` : ''
       })
+      .replace(/data-txun-href="([^"]+)"/g, (_, path) => {
+        const dataUrl = payload.staticDataUrls[path]
+        return dataUrl ? `href="${escapeHtmlAttr(dataUrl)}"` : ''
+      })
+      .replace(/data-txun-xlink-href="([^"]+)"/g, (_, path) => {
+        const dataUrl = payload.staticDataUrls[path]
+        return dataUrl ? `xlink:href="${escapeHtmlAttr(dataUrl)}"` : ''
+      })
+      .replace(/data-txun-srcset="([^"]+)"/g, (_, rawSrcset: string) => {
+        const mapped = rawSrcset
+          .split(',')
+          .map(part => part.trim())
+          .filter(Boolean)
+          .map((part) => {
+            const idx = part.search(/\s/)
+            const p = idx === -1 ? part : part.slice(0, idx)
+            const desc = idx === -1 ? '' : part.slice(idx).trim()
+            const dataUrl = payload.staticDataUrls[p]
+            return dataUrl ? (desc ? `${dataUrl} ${desc}` : dataUrl) : ''
+          })
+          .filter(Boolean)
+          .join(', ')
+        return mapped ? `srcset="${escapeHtmlAttr(mapped)}"` : ''
+      })
   }
 
   const bootstrapTag = allowScripts
-    ? `<script>${buildInnerBootstrapScript(config).replaceAll('</script', '<\\/script')}</script>`
+    ? `<script>${buildInnerBootstrapScript(config, payload.resolvedPath).replaceAll('</script', '<\\/script')}</script>`
     : ''
 
+  // 信頼済みブートストラップは必ずユーザー由来 headHtml / bodyHtml より先に評価し、隔離機構の初期化前にユーザーコードを実行させない
   const innerHtml = [
     '<!doctype html>',
     `<html${renderAttrs(payload.htmlAttributes)}>`,
@@ -694,9 +756,9 @@ export function buildDoubleNestedSandboxSrcdoc(
     `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttr(csp)}">`,
     '<meta name="referrer" content="no-referrer">',
     `<title>${escapeHtmlAttr(payload.title || 'Local Site')}</title>`,
+    bootstrapTag,
     payload.headHtml,
     staticStylesHtml,
-    bootstrapTag,
     '</head>',
     `<body${renderAttrs(payload.bodyAttributes)}>`,
     bodyHtml,

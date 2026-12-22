@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { BrowserTab } from '../../types/browser'
 import type { VirtualSiteMode } from '../../types/runtime'
-import { useBrowserStore } from '../../stores/browser'
+import { normalizeLocalEntryPage, useBrowserStore } from '../../stores/browser'
 import { formatVirtualLocalUrl } from '../../utils/address'
 import { isWithinWebAppScope } from '../../utils/manifest'
+import { isHtmlPath } from '../../utils/mime'
 import BrowserDevTools from '../browser/BrowserDevTools.vue'
 import BrowserExternalFrame from '../browser/BrowserExternalFrame.vue'
 import BrowserLocalFrame from '../browser/BrowserLocalFrame.vue'
@@ -34,6 +35,21 @@ const showDevTools = ref(false)
 const deviceWidth = ref<number | null>(null)
 const deviceHeight = ref<number | null>(null)
 const outOfScopeTarget = ref<{ url: string, label: string } | null>(null)
+
+const entryPage = computed(() => {
+  const rec = record.value
+  if (!rec || rec.kind !== 'local') return '/index.html'
+  const start = rec.startUrl || '/index.html'
+  const qIdx = start.indexOf('?')
+  const hIdx = start.indexOf('#')
+  const pathEnd = Math.min(qIdx === -1 ? start.length : qIdx, hIdx === -1 ? start.length : hIdx)
+  const startPath = start.slice(0, pathEnd) || '/index.html'
+  const cleanStart = startPath.startsWith('/') ? startPath : `/${startPath}`
+  if (isHtmlPath(cleanStart)) return cleanStart
+  const project = browser.projects.find(p => p.siteId === rec.siteId)
+  if (project) return normalizeLocalEntryPage(project.entryPage)
+  return '/index.html'
+})
 
 const isWindowVisible = computed(() => {
   const win = desktop.getWindowById(windowId)
@@ -69,6 +85,7 @@ const virtualTab = computed<BrowserTab | null>(() => {
     historyIndex: 0,
     localRoot: rec.rootRef,
     localPage: currentPage.value,
+    localEntryPage: entryPage.value,
     localQuery: currentQuery.value,
     localHash: currentHash.value,
     localMode: currentMode.value,
@@ -362,6 +379,7 @@ onBeforeUnmount(() => {
             :tab-id="tabKey"
             :root-ref="record.rootRef"
             :page-path="currentPage"
+            :entry-page="entryPage"
             :query="currentQuery"
             :hash="currentHash"
             :mode="currentMode"

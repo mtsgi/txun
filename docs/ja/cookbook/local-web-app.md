@@ -87,7 +87,7 @@ body {
 <a id="persist-storage"></a>
 ## 3. `window.txun.storage` と `window.txun.files` を組み込む
 
-ローカルサイトでは [`window.txun.storage`](../api/browser-runtime.md#storage-bridge) を使ってサイト固有の永続データを保存し、[`window.txun.files`](../api/browser-runtime.md#files-bridge) で利用者の明示操作によるバックアップ書き出しを実装できます。以下は `app.js` のコアロジック例です。
+ローカルサイトでは [`window.txun.storage`](../api/browser-runtime.md#storage-bridge) を使ってサイト固有の永続データを保存し（1 キー最大 2 MiB・1 サイト合計最大 16 MiB・最大 1,000 キー、超過時は `QuotaExceededError`）、[`window.txun.files`](../api/browser-runtime.md#files-bridge) で利用者の明示操作によるバックアップ書き出しを実装できます。以下は `app.js` のコアロジック例です。
 
 ```ts title="/sites/quick-memo/app.js（型検証済みコアロジック）" sample="browser-runtime-memo-app"
 /** オフライン ToDo / メモアプリ用スクリプト例（app.js）。 */

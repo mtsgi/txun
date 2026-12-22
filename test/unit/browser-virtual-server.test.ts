@@ -1,7 +1,7 @@
-// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { VirtualSiteServer } from '../../layers/browser/app/runtime/virtual-server'
 import { isExplicitAssetPath, mimeTypeForPath } from '../../layers/browser/app/utils/mime'
+import { numberedDownloadFilename } from '../../layers/browser/app/utils/path-security'
 import type { SitePermissions } from '../../layers/browser/app/types/site'
 
 function createMemoryReader(files: Record<string, string | Uint8Array>) {
@@ -82,16 +82,19 @@ describe('VirtualSiteServer', () => {
     expect(escape.errorCode).toBe('FORBIDDEN')
   })
 
-  it('applies SPA HTML fallback strictly to page navigations and returns 404 for missing explicit assets', async () => {
+  it('applies SPA HTML fallback strictly to page navigations using the configured entryPage and anchors relative assets to the entry HTML', async () => {
     const reader = createMemoryReader({
-      '/spa/index.html': '<!doctype html><html><head><title>SPA</title></head><body><div id="app"></div></body></html>',
-      '/spa/assets/app.js': 'console.log("ok")'
+      '/spa/app/shell.html': '<!doctype html><html><head><title>Custom SPA Shell</title><link rel="stylesheet" href="./theme.css"></head><body><img src="./logo.png"><div id="app"></div><script type="module" src="./entry.js"></script></body></html>',
+      '/spa/app/theme.css': 'body { color: #111; }',
+      '/spa/app/logo.png': new Uint8Array([137, 80, 78, 71]),
+      '/spa/app/entry.js': 'import { label } from "./chunk.js"; console.log(label);',
+      '/spa/app/chunk.js': 'export const label = "SPA-OK";'
     })
     const server = new VirtualSiteServer(reader)
     const session = server.createSession({
       siteId: 'local:txunos-default:/spa',
       rootRef: { mountId: 'txunos-default', path: '/spa' },
-      entryPage: '/index.html',
+      entryPage: '/app/shell.html',
       mode: 'spa',
       permissionGeneration: 1
     })
@@ -100,18 +103,71 @@ describe('VirtualSiteServer', () => {
     expect(isExplicitAssetPath('/assets/logo.png')).toBe(true)
     expect(isExplicitAssetPath('/users/42')).toBe(false)
 
-    // Navigation route falls back to /index.html
-    const navRes = await server.handleRequest({ sessionId: session.sessionId, method: 'GET', rawPath: '/users/42', isNavigation: true }, 1)
+    // Direct open of a deep virtual route falls back to configured /app/shell.html (NOT /dashboard/settings!)
+    const navRes = await server.handleRequest({ sessionId: session.sessionId, method: 'GET', rawPath: '/dashboard/settings', isNavigation: true }, 1)
     expect(navRes.status).toBe(200)
     expect(navRes.isFallbackHtml).toBe(true)
-    expect(navRes.resolvedPath).toBe('/index.html')
+    expect(navRes.resolvedPath).toBe('/app/shell.html')
 
-    // Missing explicit asset MUST return 404 even with isNavigation: true
+    // buildPagePayload resolves relative ./theme.css, ./logo.png, ./entry.js relative to /app/shell.html
+    const payload = await server.buildPagePayload(session.sessionId, 1, '/dashboard/settings', {
+      ...allowPerms,
+      siteId: 'local:txunos-default:/spa'
+    })
+    expect(payload.status).toBe(200)
+    expect(payload.isFallbackHtml).toBe(true)
+    expect(payload.resolvedPath).toBe('/app/shell.html')
+    expect(payload.title).toBe('Custom SPA Shell')
+    expect(payload.stylesheets[0]?.css).toContain('color: #111')
+    expect(payload.assets.some(a => a.path === '/app/logo.png')).toBe(true)
+    expect(Object.keys(payload.modules)).toEqual(expect.arrayContaining([
+      '@txun-local/app/entry.js',
+      '@txun-local/app/chunk.js'
+    ]))
+
+    // Missing explicit assets MUST return 404 even with isNavigation: true
     for (const assetPath of ['/assets/missing.js', '/styles/missing.css', '/img/missing.png', '/api/missing.json', '/fonts/a.woff2']) {
       const assetRes = await server.handleRequest({ sessionId: session.sessionId, method: 'GET', rawPath: assetPath, isNavigation: true }, 1)
       expect(assetRes.status, assetPath).toBe(404)
       expect(assetRes.isFallbackHtml).toBeFalsy()
     }
+  })
+
+  it('resolves a directory SPA entryPage to its index.html on virtual route fallback', async () => {
+    const reader = createMemoryReader({
+      '/spa2/sub/index.html': '<!doctype html><html><head><title>Sub SPA</title></head><body>OK</body></html>'
+    })
+    const server = new VirtualSiteServer(reader)
+    const session = server.createSession({
+      siteId: 'local:txunos-default:/spa2',
+      rootRef: { mountId: 'txunos-default', path: '/spa2' },
+      entryPage: '/sub/',
+      mode: 'spa',
+      permissionGeneration: 1
+    })
+
+    const res = await server.handleRequest({ sessionId: session.sessionId, method: 'GET', rawPath: '/deep/route', isNavigation: true }, 1)
+    expect(res.status).toBe(200)
+    expect(res.isFallbackHtml).toBe(true)
+    expect(res.resolvedPath).toBe('/sub/index.html')
+  })
+
+  it('records 403 diagnostics for blocked unpermitted external URLs during HTML parsing', async () => {
+    const reader = createMemoryReader({
+      '/site-a/index.html': '<!doctype html><html><head><link rel="preload" href="https://blocked.test/p.js"></head><body><img src="https://blocked.test/x.png"></body></html>'
+    })
+    const server = new VirtualSiteServer(reader)
+    const session = server.createSession({
+      siteId: 'local:txunos-default:/site-a',
+      rootRef: { mountId: 'txunos-default', path: '/site-a' },
+      entryPage: '/index.html',
+      mode: 'static',
+      permissionGeneration: 1
+    })
+
+    const payload = await server.buildPagePayload(session.sessionId, 1, '/index.html', allowPerms)
+    expect(payload.status).toBe(200)
+    expect(payload.diagnostics.some(d => d.status === 403 && d.url.includes('blocked.test'))).toBe(true)
   })
 
   it('rejects requests immediately after session revocation or permission generation bump', async () => {
@@ -168,5 +224,14 @@ describe('VirtualSiteServer', () => {
       '@txun-local/b.js'
     ]))
     expect(payload.modules['@txun-local/main.js']).toContain('https://txun.local/main.js')
+  })
+
+  it('generates conflict-safe numbered download filenames', () => {
+    expect(numberedDownloadFilename('report.pdf', 0)).toBe('report.pdf')
+    expect(numberedDownloadFilename('report.pdf', 1)).toBe('report (1).pdf')
+    expect(numberedDownloadFilename('report.pdf', 2)).toBe('report (2).pdf')
+    expect(numberedDownloadFilename('archive.tar.gz', 1)).toBe('archive.tar (1).gz')
+    expect(numberedDownloadFilename('README', 1)).toBe('README (1)')
+    expect(numberedDownloadFilename('.env', 1)).toBe('.env (1)')
   })
 })

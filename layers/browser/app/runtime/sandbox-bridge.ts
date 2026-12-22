@@ -1,4 +1,4 @@
-import { useAppStorage } from '#layers/txunos-core/app/composables/useAppStorage'
+import { storageLock, useAppStorage } from '#layers/txunos-core/app/composables/useAppStorage'
 import { resetting } from '#layers/txunos-core/app/utils/reset-gate'
 import type { FileDialogApi } from '#layers/txunos-core/app/composables/useFileDialog'
 import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
@@ -11,9 +11,44 @@ import type { BuiltPagePayload, VirtualSiteServer } from './virtual-server'
 
 export const MAX_STORAGE_KEYS_PER_SITE = 1000
 export const MAX_STORAGE_VALUE_BYTES = 2 * 1024 * 1024
+export const MAX_STORAGE_TOTAL_BYTES = 16 * 1024 * 1024
 export const MAX_PICKED_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_SAVE_FILE_BYTES = 16 * 1024 * 1024
 export const MAX_DEVTOOLS_ENTRIES = 500
+
+const storageEncoder = new TextEncoder()
+const inProcessSiteLocks = new Map<string, Promise<void>>()
+
+/** サイト永続ストレージの 1 値の UTF-8 バイト長を算出する。 */
+export function measureSiteStorageValueBytes(value: string): number {
+  return storageEncoder.encode(value).byteLength
+}
+
+/**
+ * 同一サイトストレージに対する容量確認と書き込みを一体の排他処理として直列化する。
+ * 同一タブ内の複数 Browser タブ／独立 Web アプリ間、および複数ホストタブ間（Web Locks）と
+ * Core のサイトデータ削除（`useAppStorage.clear()` / `resetStorageScope()`）を同一ロック名で協調させる。
+ */
+async function withExclusiveSiteStorageLock<T>(storageKey: string, op: () => Promise<T>): Promise<T> {
+  const ns = JSON.stringify([storageKey, 'data'])
+  const runInProcess = async (): Promise<T> => {
+    const prev = inProcessSiteLocks.get(ns) ?? Promise.resolve()
+    let release!: () => void
+    const next = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const queued = prev.then(() => next)
+    inProcessSiteLocks.set(ns, queued)
+    await prev
+    try {
+      return await op()
+    } finally {
+      release()
+      if (inProcessSiteLocks.get(ns) === queued) inProcessSiteLocks.delete(ns)
+    }
+  }
+  return storageLock(ns, runInProcess)
+}
 
 export interface SandboxBridgeFileOps {
   readFileBlob: (ref: FileRef) => Promise<Blob>
@@ -366,18 +401,49 @@ export class SandboxBridgeController {
       const key = typeof params.key === 'string' ? params.key : ''
       const value = typeof params.value === 'string' ? params.value : ''
       if (!key || key.length > 256) throw new TypeError('Invalid storage key')
-      if (new TextEncoder().encode(value).byteLength > MAX_STORAGE_VALUE_BYTES) {
+      const nextValueBytes = measureSiteStorageValueBytes(value)
+      if (nextValueBytes > MAX_STORAGE_VALUE_BYTES) {
         throw new DOMException('Storage value exceeds 2 MiB limit', 'QuotaExceededError')
       }
-      const existing = await area.entries<string>('kv:')
-      this.assertAuthorized()
-      const hasKey = existing.some(([k]) => k === `kv:${key}`)
-      if (!hasKey && existing.length >= MAX_STORAGE_KEYS_PER_SITE) {
-        throw new DOMException('Site storage key limit reached', 'QuotaExceededError')
-      }
-      // 副作用確定直前に再検証
-      this.assertAuthorized()
-      await area.saveState(`kv:${key}`, value)
+
+      await withExclusiveSiteStorageLock(this.storageKey, async () => {
+        this.assertAuthorized()
+        const existing = await area.entries<string>('kv:')
+        this.assertAuthorized()
+
+        const targetKey = `kv:${key}`
+        let hasKey = false
+        let existingKeyBytes = 0
+        let currentTotalBytes = 0
+        for (const [entryKey, entryVal] of existing) {
+          const entryBytes = typeof entryVal === 'string'
+            ? measureSiteStorageValueBytes(entryVal)
+            : measureSiteStorageValueBytes(JSON.stringify(entryVal ?? ''))
+          currentTotalBytes += entryBytes
+          if (entryKey === targetKey) {
+            hasKey = true
+            existingKeyBytes = entryBytes
+          }
+        }
+
+        if (!hasKey && existing.length >= MAX_STORAGE_KEYS_PER_SITE) {
+          throw new DOMException('Site storage key limit reached', 'QuotaExceededError')
+        }
+
+        // 既存キー更新時は変更前の容量を差し引いて判定する。
+        // 既に上限超過データが存在しても自動削除せず、増加を伴う書き込みのみ QuotaExceededError で拒否する。
+        const nextTotalBytes = currentTotalBytes - existingKeyBytes + nextValueBytes
+        const exceedsTotalLimit = nextTotalBytes > MAX_STORAGE_TOTAL_BYTES
+        const isNonGrowingUpdate = hasKey && nextValueBytes <= existingKeyBytes
+        if (exceedsTotalLimit && !isNonGrowingUpdate) {
+          throw new DOMException('Site storage exceeds 16 MiB total limit', 'QuotaExceededError')
+        }
+
+        // 副作用確定直前にセッション・権限世代・削除ゲートを再検証
+        this.assertAuthorized()
+        await area.saveState(targetKey, value)
+      })
+
       this.callbacks.onSiteStorageMutated?.(this.siteId)
       return undefined
     }
@@ -385,19 +451,26 @@ export class SandboxBridgeController {
     if (method === 'storage.removeItem') {
       const key = typeof params.key === 'string' ? params.key : ''
       if (!key || key.length > 256) throw new TypeError('Invalid storage key')
-      this.assertAuthorized()
-      await area.deleteState(`kv:${key}`)
+      await withExclusiveSiteStorageLock(this.storageKey, async () => {
+        this.assertAuthorized()
+        await area.deleteState(`kv:${key}`)
+      })
       this.callbacks.onSiteStorageMutated?.(this.siteId)
       return undefined
     }
 
     if (method === 'storage.clear') {
-      const existing = await area.entries<string>('kv:')
-      this.assertAuthorized()
-      if (existing.length > 0) {
-        await area.transaction(existing.map(([key]) => ({ key })))
-        this.callbacks.onSiteStorageMutated?.(this.siteId)
-      }
+      let cleared = false
+      await withExclusiveSiteStorageLock(this.storageKey, async () => {
+        this.assertAuthorized()
+        const existing = await area.entries<string>('kv:')
+        this.assertAuthorized()
+        if (existing.length > 0) {
+          await area.transaction(existing.map(([key]) => ({ key })))
+          cleared = true
+        }
+      })
+      if (cleared) this.callbacks.onSiteStorageMutated?.(this.siteId)
       return undefined
     }
 

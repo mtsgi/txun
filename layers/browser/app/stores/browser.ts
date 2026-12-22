@@ -6,6 +6,7 @@ import type { AppExtraStorageScope, AppMeta, AppPermissionSummary } from '#layer
 import { useFileSystemStore } from '#layers/txunos-core/app/stores/filesystem'
 import { DEFAULT_MOUNT_ID } from '#layers/txunos-core/app/utils/filesystem-storage'
 import { basenameFsPath, dirnameFsPath, joinFsPath, normalizeFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
+import { mapFileSystemError } from '#layers/txunos-core/app/utils/filesystem-types'
 import type { FileRef, FileSystemChange } from '#layers/txunos-core/app/utils/filesystem-types'
 import { registerStorageStopHook, resetStorageScope } from '#layers/txunos-core/app/utils/app-reset'
 import { resetting } from '#layers/txunos-core/app/utils/reset-gate'
@@ -40,7 +41,8 @@ import {
   parseVirtualLocalUrl,
   siteStorageKey
 } from '../utils/address'
-import { isPathWithinRoot, sanitizeDownloadFilename } from '../utils/path-security'
+import { isPathWithinRoot, numberedDownloadFilename, sanitizeDownloadFilename } from '../utils/path-security'
+import { isHtmlPath } from '../utils/mime'
 import { normalizeWebAppScope, validateIconDataUrl, validateThemeColor } from '../utils/manifest'
 import { MAX_DEVTOOLS_ENTRIES } from '../runtime/sandbox-bridge'
 import { VirtualSiteServer } from '../runtime/virtual-server'
@@ -146,9 +148,16 @@ export function createWebTab(url: string, title?: string): BrowserTab {
   }
 }
 
+export function normalizeLocalEntryPage(raw?: string): string {
+  const stripped = (raw ?? '').split('#', 1)[0]?.split('?', 1)[0]?.trim() ?? ''
+  if (!stripped || stripped === '/') return '/index.html'
+  return stripped.startsWith('/') ? stripped : `/${stripped}`
+}
+
 export function createLocalTab(options: {
   rootRef: FileRef
   pagePath?: string
+  entryPage?: string
   query?: string
   hash?: string
   mode?: VirtualSiteMode
@@ -157,6 +166,9 @@ export function createLocalTab(options: {
 }): BrowserTab {
   const rootRef: FileRef = { mountId: options.rootRef.mountId, path: normalizeFsPath(options.rootRef.path) }
   const pagePath = options.pagePath ? (options.pagePath.startsWith('/') ? options.pagePath : `/${options.pagePath}`) : '/index.html'
+  const entryPage = options.entryPage
+    ? normalizeLocalEntryPage(options.entryPage)
+    : (isHtmlPath(pagePath) ? pagePath : '/index.html')
   const query = options.query ?? ''
   const hash = options.hash ?? ''
   const mode = options.mode ?? 'static'
@@ -180,6 +192,7 @@ export function createLocalTab(options: {
       title,
       localRoot: rootRef,
       localPage: pagePath,
+      localEntryPage: entryPage,
       localQuery: query,
       localHash: hash,
       localMode: mode
@@ -187,6 +200,7 @@ export function createLocalTab(options: {
     historyIndex: 0,
     localRoot: rootRef,
     localPage: pagePath,
+    localEntryPage: entryPage,
     localQuery: query,
     localHash: hash,
     localMode: mode,
@@ -205,11 +219,13 @@ function toPersistedTab(tab: BrowserTab): PersistedBrowserTab {
     pinned: tab.pinned,
     history: tab.history.slice(-50).map(item => ({
       ...item,
-      localRoot: item.localRoot ? { ...item.localRoot } : undefined
+      localRoot: item.localRoot ? { ...item.localRoot } : undefined,
+      localEntryPage: item.localEntryPage
     })),
     historyIndex: Math.min(tab.historyIndex, Math.max(0, Math.min(tab.history.length, 50) - 1)),
     localRoot: tab.localRoot ? { ...tab.localRoot } : undefined,
     localPage: tab.localPage,
+    localEntryPage: tab.localEntryPage,
     localQuery: tab.localQuery,
     localHash: tab.localHash,
     localMode: tab.localMode,
@@ -218,14 +234,28 @@ function toPersistedTab(tab: BrowserTab): PersistedBrowserTab {
 }
 
 function fromPersistedTab(raw: PersistedBrowserTab, isActive: boolean): BrowserTab {
+  const defaultEntry = raw.kind === 'local'
+    ? (raw.localEntryPage
+        ? normalizeLocalEntryPage(raw.localEntryPage)
+        : (raw.localPage && isHtmlPath(raw.localPage) ? raw.localPage : '/index.html'))
+    : undefined
   const history: BrowserTabHistoryEntry[] = Array.isArray(raw.history) && raw.history.length
-    ? raw.history.map(item => ({ ...item, localRoot: item.localRoot ? { ...item.localRoot } : undefined }))
+    ? raw.history.map(item => ({
+        ...item,
+        localRoot: item.localRoot ? { ...item.localRoot } : undefined,
+        localEntryPage: item.kind === 'local'
+          ? (item.localEntryPage
+              ? normalizeLocalEntryPage(item.localEntryPage)
+              : defaultEntry)
+          : undefined
+      }))
     : [{
         kind: raw.kind,
         url: raw.url,
         title: raw.title,
         localRoot: raw.localRoot ? { ...raw.localRoot } : undefined,
         localPage: raw.localPage,
+        localEntryPage: defaultEntry,
         localQuery: raw.localQuery,
         localHash: raw.localHash,
         localMode: raw.localMode
@@ -246,6 +276,7 @@ function fromPersistedTab(raw: PersistedBrowserTab, isActive: boolean): BrowserT
     historyIndex: Math.max(0, Math.min(raw.historyIndex ?? history.length - 1, history.length - 1)),
     localRoot: raw.localRoot ? { ...raw.localRoot } : undefined,
     localPage: raw.localPage,
+    localEntryPage: defaultEntry,
     localQuery: raw.localQuery,
     localHash: raw.localHash,
     localMode: raw.localMode,
@@ -279,8 +310,9 @@ export const useBrowserStore = defineStore('browser', () => {
   const devToolsConsole = ref<Record<string, DevToolsConsoleEntry[]>>({})
   const devToolsNetwork = ref<Record<string, DevToolsNetworkEntry[]>>({})
 
-  // アクティブなダウンロード AbortController とサイト実行ハンドル
+  // アクティブなダウンロード AbortController・保存先予約・サイト実行ハンドル
   const downloadControllers = new Map<string, AbortController>()
+  const reservedDownloadPaths = new Set<string>()
   const activeRuntimes = new Map<string, ActiveSiteRuntimeHandle>()
   const liveReloadTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -1226,13 +1258,55 @@ export const useBrowserStore = defineStore('browser', () => {
     }
   }
 
-  // ---- ダウンロード管理（Core FS 統合） ----
+  // ---- ダウンロード管理（Core FS 統合・既存ファイル保護・ストリーミング保存） ----
+  async function reserveAvailableDownloadTarget(
+    dir: FileRef,
+    baseFilename: string,
+    startIndex = 0
+  ): Promise<{ filename: string, targetRef: FileRef, reserveKey: string, nextIndex: number }> {
+    const normalizedDir = normalizeFsPath(dir.path)
+    for (let i = Math.max(0, startIndex); i < 1000; i++) {
+      const candidateName = numberedDownloadFilename(baseFilename, i)
+      const candidatePath = joinFsPath(normalizedDir, candidateName)
+      const reserveKey = `${dir.mountId}:${candidatePath}`
+      if (reservedDownloadPaths.has(reserveKey)) continue
+      const exists = await fs.exists({ mountId: dir.mountId, path: candidatePath }).catch(() => false)
+      if (exists || reservedDownloadPaths.has(reserveKey)) continue
+      reservedDownloadPaths.add(reserveKey)
+      return {
+        filename: candidateName,
+        targetRef: { mountId: dir.mountId, path: candidatePath },
+        reserveKey,
+        nextIndex: i + 1
+      }
+    }
+    const uniqueSuffix = crypto.randomUUID().slice(0, 8)
+    const dot = baseFilename.lastIndexOf('.')
+    const fallbackName = dot > 0 && dot < baseFilename.length - 1
+      ? `${baseFilename.slice(0, dot)} (${uniqueSuffix})${baseFilename.slice(dot)}`
+      : `${baseFilename} (${uniqueSuffix})`
+    const fallbackPath = joinFsPath(normalizedDir, fallbackName)
+    const reserveKey = `${dir.mountId}:${fallbackPath}`
+    reservedDownloadPaths.add(reserveKey)
+    return {
+      filename: fallbackName,
+      targetRef: { mountId: dir.mountId, path: fallbackPath },
+      reserveKey,
+      nextIndex: 1000
+    }
+  }
+
   async function startDownload(options: {
     url: string
     suggestedName?: string
     targetDir?: FileRef
+    conflictStrategy?: 'rename' | 'overwrite' | 'prompt'
+    confirmOverwrite?: (targetRef: FileRef) => Promise<'overwrite' | 'rename' | 'cancel'>
   }): Promise<DownloadRecord> {
-    const dir = options.targetDir ?? settings.value.defaultDownloadDir
+    const dir: FileRef = {
+      mountId: (options.targetDir ?? settings.value.defaultDownloadDir).mountId,
+      path: normalizeFsPath((options.targetDir ?? settings.value.defaultDownloadDir).path)
+    }
     const rawName = options.suggestedName || (() => {
       try {
         const parsed = parseVirtualLocalUrl(options.url)
@@ -1243,17 +1317,17 @@ export const useBrowserStore = defineStore('browser', () => {
         return 'download'
       }
     })()
-    const filename = sanitizeDownloadFilename(rawName)
-    const targetRef: FileRef = {
+    const baseFilename = sanitizeDownloadFilename(rawName)
+    const baseTargetRef: FileRef = {
       mountId: dir.mountId,
-      path: joinFsPath(dir.path, filename)
+      path: joinFsPath(dir.path, baseFilename)
     }
 
     const record: DownloadRecord = {
       id: `dl-${crypto.randomUUID()}`,
       url: options.url,
-      filename,
-      targetRef,
+      filename: baseFilename,
+      targetRef: baseTargetRef,
       status: 'in-progress',
       receivedBytes: 0,
       startedAt: Date.now()
@@ -1267,53 +1341,139 @@ export const useBrowserStore = defineStore('browser', () => {
       downloads.value = downloads.value.map(item => item.id === record.id ? { ...item, ...patch } : item)
     }
 
+    let activeReserveKey: string | null = null
+    let responseStream: ReadableStream<Uint8Array> | null = null
+
+    const releaseReservation = () => {
+      if (activeReserveKey) {
+        reservedDownloadPaths.delete(activeReserveKey)
+        activeReserveKey = null
+      }
+    }
+
     try {
       await fs.mkdir(dir, true).catch(() => {})
       controller.signal.throwIfAborted()
 
+      // 衝突解決ポリシー（既定は既存ファイル保護の連番別名保存）
+      const strategy = options.conflictStrategy ?? 'rename'
+      let allowOverwrite = false
+      const baseReserveKey = `${dir.mountId}:${baseTargetRef.path}`
+
+      if (strategy === 'prompt' && options.confirmOverwrite) {
+        const baseExists = reservedDownloadPaths.has(baseReserveKey)
+          || await fs.exists(baseTargetRef).catch(() => false)
+        controller.signal.throwIfAborted()
+        if (baseExists) {
+          const decision = await options.confirmOverwrite(baseTargetRef)
+          controller.signal.throwIfAborted()
+          if (decision === 'cancel') {
+            controller.abort()
+            updateRecord({ status: 'cancelled', completedAt: Date.now() })
+            return downloads.value.find(item => item.id === record.id) ?? record
+          }
+          allowOverwrite = decision === 'overwrite' && !reservedDownloadPaths.has(baseReserveKey)
+        }
+      } else if (strategy === 'overwrite') {
+        allowOverwrite = !reservedDownloadPaths.has(baseReserveKey)
+      }
+
+      // 既存ファイルを変更する前にダウンロード元（ローカル Blob または外部 HTTP ストリーム）を確保
       const parsedLocal = parseVirtualLocalUrl(options.url)
+      let knownTotalBytes: number | undefined
+      let getWriteInput: () => Blob | ReadableStream<Uint8Array>
+
       if (parsedLocal) {
         const fileAbs = joinFsPath(parsedLocal.rootRef.path, parsedLocal.pagePath)
         const blob = await fs.readFileBlob({ mountId: parsedLocal.rootRef.mountId, path: fileAbs })
         controller.signal.throwIfAborted()
+        knownTotalBytes = blob.size
         updateRecord({ totalBytes: blob.size })
-        await fs.writeFile(targetRef, blob, {
-          overwrite: true,
-          signal: controller.signal,
-          onProgress: bytes => updateRecord({ receivedBytes: bytes })
-        })
-        updateRecord({ status: 'completed', receivedBytes: blob.size, completedAt: Date.now() })
+        getWriteInput = () => (typeof blob.stream === 'function' ? blob.stream() : blob)
       } else {
         const res = await fetch(options.url, { signal: controller.signal })
         if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`)
         const lenHeader = res.headers.get('content-length')
-        const totalBytes = lenHeader ? Number(lenHeader) : undefined
-        if (totalBytes && Number.isFinite(totalBytes)) updateRecord({ totalBytes })
+        const parsedLen = lenHeader ? Number(lenHeader) : undefined
+        if (parsedLen !== undefined && Number.isFinite(parsedLen) && parsedLen >= 0) {
+          knownTotalBytes = parsedLen
+          updateRecord({ totalBytes: parsedLen })
+        }
         if (res.body) {
-          let received = 0
-          const reader = res.body.getReader()
-          const chunks: Uint8Array[] = []
-          while (true) {
-            const { done, value } = await reader.read()
-            if (done) break
-            if (value) {
-              chunks.push(value)
-              received += value.byteLength
-              updateRecord({ receivedBytes: received })
-            }
-          }
-          controller.signal.throwIfAborted()
-          const blob = new Blob(chunks as BlobPart[], { type: res.headers.get('content-type') || 'application/octet-stream' })
-          await fs.writeFile(targetRef, blob, { overwrite: true, signal: controller.signal })
-          updateRecord({ status: 'completed', receivedBytes: blob.size, completedAt: Date.now() })
+          responseStream = res.body
+          const stream = res.body
+          getWriteInput = () => stream
         } else {
           const blob = await res.blob()
           controller.signal.throwIfAborted()
-          await fs.writeFile(targetRef, blob, { overwrite: true, signal: controller.signal })
-          updateRecord({ status: 'completed', receivedBytes: blob.size, completedAt: Date.now() })
+          knownTotalBytes = blob.size
+          updateRecord({ totalBytes: blob.size })
+          getWriteInput = () => blob
         }
       }
+
+      let attemptIndex = 0
+      let writtenBytes = 0
+      let completed = false
+
+      for (let retries = 0; retries < 64; retries++) {
+        controller.signal.throwIfAborted()
+        let currentFilename: string
+        let currentRef: FileRef
+        let nextIndex = attemptIndex + 1
+        const useOverwrite = allowOverwrite && retries === 0 && !reservedDownloadPaths.has(baseReserveKey)
+
+        if (useOverwrite) {
+          reservedDownloadPaths.add(baseReserveKey)
+          activeReserveKey = baseReserveKey
+          currentFilename = baseFilename
+          currentRef = baseTargetRef
+        } else {
+          const reserved = await reserveAvailableDownloadTarget(dir, baseFilename, attemptIndex)
+          activeReserveKey = reserved.reserveKey
+          currentFilename = reserved.filename
+          currentRef = reserved.targetRef
+          nextIndex = reserved.nextIndex
+        }
+
+        updateRecord({ filename: currentFilename, targetRef: currentRef })
+
+        try {
+          await fs.writeFile(currentRef, getWriteInput(), {
+            overwrite: useOverwrite,
+            signal: controller.signal,
+            onProgress: (bytes) => {
+              writtenBytes = bytes
+              updateRecord({ receivedBytes: bytes })
+            }
+          })
+          completed = true
+          break
+        } catch (writeError) {
+          const mapped = mapFileSystemError(writeError, currentRef.path)
+          const isCollision = !useOverwrite
+            && !controller.signal.aborted
+            && (mapped.code === 'ALREADY_EXISTS' || mapped.code === 'TYPE_CONFLICT')
+            && (!responseStream || !responseStream.locked)
+          if (isCollision) {
+            releaseReservation()
+            attemptIndex = nextIndex
+            continue
+          }
+          throw writeError
+        }
+      }
+
+      if (!completed) {
+        throw new Error('Could not allocate an available filename for download')
+      }
+
+      const finalBytes = writtenBytes > 0 ? writtenBytes : (knownTotalBytes ?? 0)
+      updateRecord({ status: 'completed', receivedBytes: finalBytes, completedAt: Date.now() })
     } catch (error) {
+      if (responseStream && !responseStream.locked) {
+        await responseStream.cancel().catch(() => {})
+      }
       if (controller.signal.aborted) {
         updateRecord({ status: 'cancelled', completedAt: Date.now() })
       } else {
@@ -1324,6 +1484,7 @@ export const useBrowserStore = defineStore('browser', () => {
         })
       }
     } finally {
+      releaseReservation()
       downloadControllers.delete(record.id)
     }
 

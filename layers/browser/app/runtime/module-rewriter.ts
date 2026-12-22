@@ -1,6 +1,9 @@
 import { parse as parseJs } from 'acorn'
+import { parse as parseHtml, serialize as serializeHtml } from 'parse5'
+import type { DefaultTreeAdapterTypes } from 'parse5'
 import postcss from 'postcss'
 import valueParser from 'postcss-value-parser'
+import { normalizeHttpOrigin } from '../utils/address'
 import { resolveWithinRoot } from '../utils/path-security'
 
 export const TXUN_LOCAL_MODULE_PREFIX = '@txun-local'
@@ -320,16 +323,100 @@ export interface TransformedHtmlDocument {
   stylesheets: HtmlStylesheetDescriptor[]
   scripts: HtmlScriptDescriptor[]
   localAssets: string[]
+  blockedExternalUrls: Array<{ url: string, resourceType: string }>
 }
 
 const DANGEROUS_ATTR_SCHEME = /^\s*(?:javascript|vbscript):/i
+const HTTP_URL_PATTERN = /^https?:\/\//i
+const STRIPPED_LINK_RELS = new Set([
+  'preload',
+  'modulepreload',
+  'prefetch',
+  'dns-prefetch',
+  'preconnect',
+  'prerender',
+  'pingback',
+  'icon',
+  'shortcut',
+  'apple-touch-icon',
+  'apple-touch-startup-image',
+  'mask-icon',
+  'manifest'
+])
+const EMBEDDED_FRAME_TAGS = new Set(['iframe', 'frame', 'frameset', 'object', 'embed', 'applet'])
+const EMBEDDED_URL_ATTRS = new Set(['src', 'srcdoc', 'data', 'codebase', 'archive'])
+const MEDIA_SRC_TAGS = new Set(['img', 'source', 'audio', 'video', 'track'])
+const SVG_REF_TAGS = new Set(['image', 'use', 'feimage'])
 
-function collectElementAttributes(el: Element | null): Record<string, string> {
+type Parse5Node = DefaultTreeAdapterTypes.Node
+type Parse5Element = DefaultTreeAdapterTypes.Element
+type Parse5ParentNode = DefaultTreeAdapterTypes.ParentNode
+type Parse5Attr = DefaultTreeAdapterTypes.Element['attrs'][number]
+
+function isParse5Element(node: Parse5Node): node is Parse5Element {
+  return 'tagName' in node && typeof (node as Parse5Element).tagName === 'string'
+}
+
+function isParse5Parent(node: Parse5Node): node is Parse5ParentNode {
+  return 'childNodes' in node && Array.isArray((node as Parse5ParentNode).childNodes)
+}
+
+function attrFullName(attr: Parse5Attr): string {
+  return attr.prefix ? `${attr.prefix}:${attr.name}` : attr.name
+}
+
+function getAttr(el: Parse5Element, targetName: string): string | null {
+  const lower = targetName.toLowerCase()
+  for (const attr of el.attrs) {
+    if (attrFullName(attr).toLowerCase() === lower) return attr.value
+  }
+  return null
+}
+
+function setAttr(el: Parse5Element, name: string, value: string): void {
+  const lower = name.toLowerCase()
+  const existing = el.attrs.find(attr => attrFullName(attr).toLowerCase() === lower)
+  if (existing) {
+    existing.value = value
+  } else {
+    el.attrs.push({ name, value })
+  }
+}
+
+function removeAttr(el: Parse5Element, targetName: string): void {
+  const lower = targetName.toLowerCase()
+  el.attrs = el.attrs.filter(attr => attrFullName(attr).toLowerCase() !== lower)
+}
+
+function hasAttr(el: Parse5Element, targetName: string): boolean {
+  return getAttr(el, targetName) !== null
+}
+
+function getTextContent(node: Parse5Node): string {
+  if (node.nodeName === '#text' && 'value' in node && typeof node.value === 'string') {
+    return node.value
+  }
+  if (isParse5Parent(node)) {
+    return node.childNodes.map(getTextContent).join('')
+  }
+  return ''
+}
+
+function findDirectChildElement(parent: Parse5ParentNode, tagName: string): Parse5Element | null {
+  const lower = tagName.toLowerCase()
+  for (const child of parent.childNodes) {
+    if (isParse5Element(child) && child.tagName.toLowerCase() === lower) return child
+  }
+  return null
+}
+
+function collectElementAttributes(el: Parse5Element | null): Record<string, string> {
   const attrs: Record<string, string> = {}
   if (!el) return attrs
-  for (const attr of Array.from(el.attributes)) {
-    if (attr.name.toLowerCase().startsWith('on')) continue
-    attrs[attr.name] = attr.value
+  for (const attr of el.attrs) {
+    const fullName = attrFullName(attr)
+    if (fullName.toLowerCase().startsWith('on')) continue
+    attrs[fullName] = attr.value
   }
   return attrs
 }
@@ -342,160 +429,387 @@ function isLocalAttrUrl(raw: string | null): string | null {
   return trimmed
 }
 
+function isExternalUrlAllowed(rawUrl: string, allowedOrigins: ReadonlySet<string> | null): boolean {
+  if (allowedOrigins === null) return true
+  try {
+    const origin = normalizeHttpOrigin(new URL(rawUrl).origin)
+    return Boolean(origin && allowedOrigins.has(origin))
+  } catch {
+    return false
+  }
+}
+
 /**
- * ブラウザ標準 `DOMParser` を用いて HTML を解析し、ローカル参照資産・スタイルシート・スクリプトを
- * 実行順序を保った構造へ変換する。`allowScripts: false` 時はすべてのスクリプトとインラインイベントを除去する。
+ * `srcset` 文字列を個別候補へ分割する（`data:` URI 内のカンマを壊さない）。
+ */
+function parseSrcsetEntries(raw: string): Array<{ url: string, descriptor: string }> {
+  const out: Array<{ url: string, descriptor: string }> = []
+  let i = 0
+  const len = raw.length
+  while (i < len) {
+    while (i < len && (raw[i] === ' ' || raw[i] === '\t' || raw[i] === '\n' || raw[i] === '\r' || raw[i] === ',')) i++
+    if (i >= len) break
+    const urlStart = i
+    if (raw.slice(i, i + 5).toLowerCase() === 'data:') {
+      while (i < len && !/\s/.test(raw[i]!)) i++
+    } else {
+      while (i < len && !/[\s,]/.test(raw[i]!)) i++
+    }
+    const url = raw.slice(urlStart, i)
+    const descStart = i
+    while (i < len && raw[i] !== ',') i++
+    const descriptor = raw.slice(descStart, i).trim()
+    if (url) out.push({ url, descriptor })
+    if (i < len && raw[i] === ',') i++
+  }
+  return out
+}
+
+function sanitizeInlineStyleAttr(
+  styleText: string,
+  allowedOrigins: ReadonlySet<string>,
+  blockedExternalUrls: Array<{ url: string, resourceType: string }>
+): string {
+  if (!styleText.toLowerCase().includes('url(')) return styleText
+  const parsed = valueParser(styleText)
+  parsed.walk((node) => {
+    if (node.type !== 'function' || node.value.toLowerCase() !== 'url') return
+    const arg = node.nodes.find(n => n.type === 'string' || n.type === 'word')
+    if (!arg) return
+    const rawUrl = arg.value.trim()
+    if (HTTP_URL_PATTERN.test(rawUrl) && !isExternalUrlAllowed(rawUrl, allowedOrigins)) {
+      blockedExternalUrls.push({ url: rawUrl, resourceType: 'style' })
+      node.nodes = [{
+        type: 'string',
+        value: '',
+        quote: '"',
+        sourceIndex: 0,
+        sourceEndIndex: 0
+      }]
+    }
+  })
+  return parsed.toString()
+}
+
+/**
+ * ネットワークアクセスおよび DOM インスタンス化を一切行わない純粋 JS HTML5 パーサー (`parse5`) を用いて
+ * HTML を解析し、ローカル参照資産・スタイルシート・スクリプトを実行順序を保った安全な構造へ変換する。
+ * `allowScripts: false` 時はすべてのスクリプトとインラインイベントを除去する。
+ * `allowedOrigins` が指定された場合、未許可オリジンの外部リソース参照およびリソースヒントも解析段階で遮断する。
  */
 export function transformHtmlDocument(
   html: string,
   currentPath: string,
   rootPath: string,
-  options: { allowScripts: boolean }
+  options: { allowScripts: boolean, allowedOrigins?: readonly string[] }
 ): TransformedHtmlDocument {
   const normalizedCurrent = currentPath.startsWith('/') ? currentPath : `/${currentPath}`
-  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const allowedOriginsSet: ReadonlySet<string> | null = options.allowedOrigins
+    ? new Set(
+        options.allowedOrigins
+          .map(o => normalizeHttpOrigin(o))
+          .filter((o): o is string => Boolean(o))
+      )
+    : null
 
-  // ユーザー HTML 側の <base> と CSP <meta> を除去（サンドボックス側 CSP と解決基準を保護）
-  for (const meta of Array.from(doc.querySelectorAll('meta[http-equiv]'))) {
-    const equiv = meta.getAttribute('http-equiv')?.toLowerCase()
-    if (equiv === 'content-security-policy' || equiv === 'refresh') meta.remove()
-  }
-  for (const base of Array.from(doc.querySelectorAll('base'))) base.remove()
+  const doc = parseHtml(html)
+  const htmlEl = findDirectChildElement(doc, 'html')
+  const headEl = htmlEl ? findDirectChildElement(htmlEl, 'head') : null
+  const bodyEl = htmlEl ? findDirectChildElement(htmlEl, 'body') : null
 
-  const title = doc.querySelector('title')?.textContent?.trim() ?? ''
+  let title = ''
   const stylesheets: HtmlStylesheetDescriptor[] = []
   const scripts: HtmlScriptDescriptor[] = []
   const localAssets = new Set<string>()
+  const blockedExternalUrls: Array<{ url: string, resourceType: string }> = []
 
-  // スタイルシート収集（<link rel="stylesheet"> と <style>）
-  for (const el of Array.from(doc.querySelectorAll('link[rel], style'))) {
-    if (el.tagName === 'STYLE') {
-      stylesheets.push({ inline: true, css: el.textContent ?? '' })
-      el.remove()
-      continue
-    }
-    const rel = el.getAttribute('rel')?.toLowerCase().split(/\s+/) ?? []
-    if (rel.includes('stylesheet')) {
-      const rawHref = el.getAttribute('href')?.trim() ?? ''
-      const media = el.getAttribute('media') ?? undefined
-      if (isLocalAttrUrl(rawHref)) {
-        const resolved = resolveWithinRoot(rootPath, rawHref, normalizedCurrent)
-        if (resolved) stylesheets.push({ inline: false, hrefPath: resolved.relativePath, media })
-      } else if (/^https?:\/\//i.test(rawHref)) {
-        stylesheets.push({ inline: false, externalHref: rawHref, media })
+  const processChildren = (parent: Parse5ParentNode): void => {
+    const kept: DefaultTreeAdapterTypes.ChildNode[] = []
+    for (const child of parent.childNodes) {
+      if (!isParse5Element(child)) {
+        kept.push(child)
+        continue
       }
-      el.remove()
-    } else if (rel.includes('modulepreload') || rel.includes('preload')) {
-      el.remove()
-    }
-  }
+      const tag = child.tagName.toLowerCase()
 
-  // スクリプト処理（ドキュメント登場順を保持）
-  for (const el of Array.from(doc.querySelectorAll('script'))) {
-    const rawType = el.getAttribute('type')?.trim().toLowerCase() ?? ''
-    const isImportMap = rawType === 'importmap'
-    const isNonExecutableData = Boolean(
-      rawType
-      && rawType !== 'module'
-      && rawType !== 'text/javascript'
-      && rawType !== 'application/javascript'
-      && rawType !== 'application/ecmascript'
-      && rawType !== 'text/ecmascript'
-      && !isImportMap
-    )
-    if (isNonExecutableData) continue
-    if (!options.allowScripts) {
-      el.remove()
-      continue
-    }
-    if (isImportMap) {
-      el.remove()
-      continue
-    }
-    const kind: 'classic' | 'module' = rawType === 'module' ? 'module' : 'classic'
-    const rawSrc = el.getAttribute('src')?.trim() ?? ''
-    if (rawSrc) {
-      if (isLocalAttrUrl(rawSrc)) {
-        const resolved = resolveWithinRoot(rootPath, rawSrc, normalizedCurrent)
-        if (resolved) {
-          scripts.push({
-            kind,
-            inline: false,
-            srcPath: resolved.relativePath,
-            async: el.hasAttribute('async'),
-            defer: el.hasAttribute('defer')
-          })
+      // 1. ユーザー HTML 側の <base> と CSP / refresh <meta> を除去
+      if (tag === 'base') continue
+      if (tag === 'meta') {
+        const equiv = getAttr(child, 'http-equiv')?.trim().toLowerCase()
+        if (equiv === 'content-security-policy' || equiv === 'refresh') continue
+      }
+
+      // 2. <title> は親へ渡すため抽出して除去
+      if (tag === 'title') {
+        if (!title) title = getTextContent(child).trim()
+        continue
+      }
+
+      // 3. <style> 収集
+      if (tag === 'style') {
+        stylesheets.push({
+          inline: true,
+          css: getTextContent(child),
+          media: getAttr(child, 'media') ?? undefined
+        })
+        continue
+      }
+
+      // 4. <link> 処理（stylesheet 収集 + すべてのリソースヒント／ファビコン／manifest を遮断）
+      if (tag === 'link') {
+        const relTokens = (getAttr(child, 'rel') ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+        const rawHref = (getAttr(child, 'href') ?? '').trim()
+        const media = getAttr(child, 'media') ?? undefined
+        if (relTokens.includes('stylesheet')) {
+          if (isLocalAttrUrl(rawHref)) {
+            const resolved = resolveWithinRoot(rootPath, rawHref, normalizedCurrent)
+            if (resolved) stylesheets.push({ inline: false, hrefPath: resolved.relativePath, media })
+          } else if (HTTP_URL_PATTERN.test(rawHref)) {
+            if (isExternalUrlAllowed(rawHref, allowedOriginsSet)) {
+              stylesheets.push({ inline: false, externalHref: rawHref, media })
+            } else {
+              blockedExternalUrls.push({ url: rawHref, resourceType: 'stylesheet' })
+            }
+          }
+          continue
         }
-      } else if (/^https?:\/\//i.test(rawSrc)) {
-        scripts.push({
-          kind,
-          inline: false,
-          externalSrc: rawSrc,
-          async: el.hasAttribute('async'),
-          defer: el.hasAttribute('defer')
+        if (relTokens.some(token => STRIPPED_LINK_RELS.has(token))) {
+          if (HTTP_URL_PATTERN.test(rawHref) && !isExternalUrlAllowed(rawHref, allowedOriginsSet)) {
+            blockedExternalUrls.push({ url: rawHref, resourceType: 'link-hint' })
+          }
+          continue
+        }
+        if (HTTP_URL_PATTERN.test(rawHref) && !isExternalUrlAllowed(rawHref, allowedOriginsSet)) {
+          blockedExternalUrls.push({ url: rawHref, resourceType: 'link' })
+          continue
+        }
+      }
+
+      // 5. <script> 収集（ドキュメント登場順を保持）
+      if (tag === 'script') {
+        const rawType = (getAttr(child, 'type') ?? '').trim().toLowerCase()
+        const isImportMap = rawType === 'importmap'
+        const isNonExecutableData = Boolean(
+          rawType
+          && rawType !== 'module'
+          && rawType !== 'text/javascript'
+          && rawType !== 'application/javascript'
+          && rawType !== 'application/ecmascript'
+          && rawType !== 'text/ecmascript'
+          && !isImportMap
+        )
+        if (!isNonExecutableData) {
+          if (!options.allowScripts || isImportMap) {
+            continue
+          }
+          const kind: 'classic' | 'module' = rawType === 'module' ? 'module' : 'classic'
+          const rawSrc = (getAttr(child, 'src') ?? '').trim()
+          if (rawSrc) {
+            if (isLocalAttrUrl(rawSrc)) {
+              const resolved = resolveWithinRoot(rootPath, rawSrc, normalizedCurrent)
+              if (resolved) {
+                scripts.push({
+                  kind,
+                  inline: false,
+                  srcPath: resolved.relativePath,
+                  async: hasAttr(child, 'async'),
+                  defer: hasAttr(child, 'defer')
+                })
+              }
+            } else if (HTTP_URL_PATTERN.test(rawSrc)) {
+              if (isExternalUrlAllowed(rawSrc, allowedOriginsSet)) {
+                scripts.push({
+                  kind,
+                  inline: false,
+                  externalSrc: rawSrc,
+                  async: hasAttr(child, 'async'),
+                  defer: hasAttr(child, 'defer')
+                })
+              } else {
+                blockedExternalUrls.push({ url: rawSrc, resourceType: 'script' })
+              }
+            }
+          } else {
+            scripts.push({
+              kind,
+              inline: true,
+              code: getTextContent(child)
+            })
+          }
+          continue
+        }
+      }
+
+      // 6. ネスト iframe / プラグイン要素のネットワーク取得源を無害化（CSP frame-src/object-src 'none' との多層防御）
+      if (EMBEDDED_FRAME_TAGS.has(tag)) {
+        for (const attrName of EMBEDDED_URL_ATTRS) {
+          const val = getAttr(child, attrName)
+          if (val !== null) {
+            if (HTTP_URL_PATTERN.test(val.trim())) {
+              blockedExternalUrls.push({ url: val.trim(), resourceType: tag })
+            }
+            removeAttr(child, attrName)
+          }
+        }
+      }
+
+      // 7. JS 無効時は全要素のインラインイベントハンドラと javascript:/vbscript: URL を除去
+      if (!options.allowScripts) {
+        child.attrs = child.attrs.filter((attr) => {
+          const name = attrFullName(attr).toLowerCase()
+          if (name.startsWith('on')) return false
+          if (['href', 'src', 'action', 'formaction', 'xlink:href', 'poster', 'data', 'srcset'].includes(name) && DANGEROUS_ATTR_SCHEME.test(attr.value)) {
+            return false
+          }
+          return true
         })
       }
-    } else {
-      scripts.push({
-        kind,
-        inline: true,
-        code: el.textContent ?? ''
-      })
-    }
-    el.remove()
-  }
 
-  // JS 無効時は全要素のインラインイベントハンドラと javascript: URL を除去
-  if (!options.allowScripts) {
-    for (const el of Array.from(doc.querySelectorAll('*'))) {
-      for (const attr of Array.from(el.attributes)) {
-        const name = attr.name.toLowerCase()
-        if (name.startsWith('on')) {
-          el.removeAttribute(attr.name)
-        } else if (['href', 'src', 'action', 'formaction', 'xlink:href'].includes(name) && DANGEROUS_ATTR_SCHEME.test(attr.value)) {
-          el.removeAttribute(attr.name)
+      // 8. インライン style 属性内の未許可外部 url(...) を遮断
+      if (allowedOriginsSet !== null) {
+        const inlineStyle = getAttr(child, 'style')
+        if (inlineStyle) {
+          setAttr(child, 'style', sanitizeInlineStyleAttr(inlineStyle, allowedOriginsSet, blockedExternalUrls))
+        }
+        const bg = getAttr(child, 'background')
+        if (bg && HTTP_URL_PATTERN.test(bg.trim()) && !isExternalUrlAllowed(bg.trim(), allowedOriginsSet)) {
+          blockedExternalUrls.push({ url: bg.trim(), resourceType: 'image' })
+          removeAttr(child, 'background')
         }
       }
-    }
-  }
 
-  // ローカル画像・メディア・SVG 参照をマーク（img / source / audio / video / input[type=image]）
-  for (const el of Array.from(doc.querySelectorAll('img[src], source[src], audio[src], video[src], video[poster], input[type="image"][src]'))) {
-    const attrName = el.hasAttribute('poster') && el.tagName === 'VIDEO' && !el.hasAttribute('src') ? 'poster' : 'src'
-    const raw = isLocalAttrUrl(el.getAttribute(attrName))
-    if (raw) {
-      const resolved = resolveWithinRoot(rootPath, raw, normalizedCurrent)
-      if (resolved) {
-        localAssets.add(resolved.relativePath)
-        el.setAttribute(`data-txun-${attrName}`, resolved.relativePath)
-        el.removeAttribute(attrName)
-      }
-    }
-    if (el.tagName === 'VIDEO' && el.hasAttribute('poster')) {
-      const rawPoster = isLocalAttrUrl(el.getAttribute('poster'))
-      if (rawPoster) {
-        const resolved = resolveWithinRoot(rootPath, rawPoster, normalizedCurrent)
-        if (resolved) {
-          localAssets.add(resolved.relativePath)
-          el.setAttribute('data-txun-poster', resolved.relativePath)
-          el.removeAttribute('poster')
+      // 9. 画像・メディア・トラック・input[type=image] の src / poster / srcset を解決・隔離
+      const isInputImage = tag === 'input' && (getAttr(child, 'type') ?? '').trim().toLowerCase() === 'image'
+      if (MEDIA_SRC_TAGS.has(tag) || isInputImage) {
+        const rawSrc = getAttr(child, 'src')
+        if (rawSrc !== null) {
+          const localSrc = isLocalAttrUrl(rawSrc)
+          if (localSrc) {
+            const resolved = resolveWithinRoot(rootPath, localSrc, normalizedCurrent)
+            if (resolved) {
+              localAssets.add(resolved.relativePath)
+              setAttr(child, 'data-txun-src', resolved.relativePath)
+            }
+            removeAttr(child, 'src')
+          } else if (HTTP_URL_PATTERN.test(rawSrc.trim()) && !isExternalUrlAllowed(rawSrc.trim(), allowedOriginsSet)) {
+            blockedExternalUrls.push({ url: rawSrc.trim(), resourceType: tag })
+            removeAttr(child, 'src')
+          }
+        }
+
+        if (tag === 'video') {
+          const rawPoster = getAttr(child, 'poster')
+          if (rawPoster !== null) {
+            const localPoster = isLocalAttrUrl(rawPoster)
+            if (localPoster) {
+              const resolved = resolveWithinRoot(rootPath, localPoster, normalizedCurrent)
+              if (resolved) {
+                localAssets.add(resolved.relativePath)
+                setAttr(child, 'data-txun-poster', resolved.relativePath)
+              }
+              removeAttr(child, 'poster')
+            } else if (HTTP_URL_PATTERN.test(rawPoster.trim()) && !isExternalUrlAllowed(rawPoster.trim(), allowedOriginsSet)) {
+              blockedExternalUrls.push({ url: rawPoster.trim(), resourceType: 'image' })
+              removeAttr(child, 'poster')
+            }
+          }
+        }
+
+        if (tag === 'img' || tag === 'source') {
+          const rawSrcset = getAttr(child, 'srcset')
+          if (rawSrcset !== null) {
+            const entries = parseSrcsetEntries(rawSrcset)
+            const localEntries: string[] = []
+            const safePassthrough: string[] = []
+            for (const entry of entries) {
+              const localUrl = isLocalAttrUrl(entry.url)
+              if (localUrl) {
+                const resolved = resolveWithinRoot(rootPath, localUrl, normalizedCurrent)
+                if (resolved) {
+                  localAssets.add(resolved.relativePath)
+                  localEntries.push(entry.descriptor ? `${resolved.relativePath} ${entry.descriptor}` : resolved.relativePath)
+                }
+              } else if (HTTP_URL_PATTERN.test(entry.url)) {
+                if (isExternalUrlAllowed(entry.url, allowedOriginsSet)) {
+                  safePassthrough.push(entry.descriptor ? `${entry.url} ${entry.descriptor}` : entry.url)
+                } else {
+                  blockedExternalUrls.push({ url: entry.url, resourceType: 'image' })
+                }
+              } else if (!DANGEROUS_ATTR_SCHEME.test(entry.url)) {
+                safePassthrough.push(entry.descriptor ? `${entry.url} ${entry.descriptor}` : entry.url)
+              }
+            }
+            removeAttr(child, 'srcset')
+            if (localEntries.length > 0) {
+              setAttr(child, 'data-txun-srcset', localEntries.join(', '))
+            } else if (safePassthrough.length > 0) {
+              setAttr(child, 'srcset', safePassthrough.join(', '))
+            }
+          }
         }
       }
+
+      // 10. SVG <image> / <use> / <feImage> の href / xlink:href を解決・隔離
+      if (SVG_REF_TAGS.has(tag)) {
+        for (const refAttr of ['href', 'xlink:href'] as const) {
+          const rawRef = getAttr(child, refAttr)
+          if (rawRef === null) continue
+          const trimmedRef = rawRef.trim()
+          if (trimmedRef.startsWith('#')) continue
+          const localRef = isLocalAttrUrl(trimmedRef)
+          if (localRef) {
+            const resolved = resolveWithinRoot(rootPath, localRef, normalizedCurrent)
+            if (resolved) {
+              localAssets.add(resolved.relativePath)
+              setAttr(child, refAttr === 'href' ? 'data-txun-href' : 'data-txun-xlink-href', resolved.relativePath)
+            }
+            removeAttr(child, refAttr)
+          } else if (HTTP_URL_PATTERN.test(trimmedRef) && !isExternalUrlAllowed(trimmedRef, allowedOriginsSet)) {
+            blockedExternalUrls.push({ url: trimmedRef, resourceType: 'svg' })
+            removeAttr(child, refAttr)
+          }
+        }
+      }
+
+      // 子要素および <template> フラグメントを再帰処理
+      if (isParse5Parent(child)) {
+        processChildren(child)
+      }
+      if ('content' in child && child.content && isParse5Parent(child.content as Parse5Node)) {
+        processChildren(child.content as Parse5ParentNode)
+      }
+
+      kept.push(child)
     }
+    parent.childNodes = kept
   }
 
-  // タイトルは親へ渡すため head から残余メタのみ抽出
-  const headClone = doc.head.cloneNode(true) as HTMLElement
-  for (const titleEl of Array.from(headClone.querySelectorAll('title'))) titleEl.remove()
+  if (headEl) processChildren(headEl)
+  if (bodyEl) processChildren(bodyEl)
+
+  // body / html 属性側の未許可 background も除去
+  const htmlAttributes = collectElementAttributes(htmlEl)
+  const bodyAttributes = collectElementAttributes(bodyEl)
+  if (allowedOriginsSet !== null && bodyAttributes.background) {
+    const bg = bodyAttributes.background.trim()
+    if (HTTP_URL_PATTERN.test(bg) && !isExternalUrlAllowed(bg, allowedOriginsSet)) {
+      blockedExternalUrls.push({ url: bg, resourceType: 'image' })
+      delete bodyAttributes.background
+    }
+  }
+  if (allowedOriginsSet !== null && bodyAttributes.style) {
+    bodyAttributes.style = sanitizeInlineStyleAttr(bodyAttributes.style, allowedOriginsSet, blockedExternalUrls)
+  }
 
   return {
     title,
-    headHtml: headClone.innerHTML,
-    bodyHtml: doc.body.innerHTML,
-    htmlAttributes: collectElementAttributes(doc.documentElement),
-    bodyAttributes: collectElementAttributes(doc.body),
+    headHtml: headEl ? serializeHtml(headEl) : '',
+    bodyHtml: bodyEl ? serializeHtml(bodyEl) : '',
+    htmlAttributes,
+    bodyAttributes,
     stylesheets,
     scripts,
-    localAssets: [...localAssets]
+    localAssets: [...localAssets],
+    blockedExternalUrls
   }
 }

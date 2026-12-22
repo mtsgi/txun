@@ -657,10 +657,10 @@
     }
   },
   "browser-runtime.TxunStorageBridge": {
-    "summary": "Dedicated persistent data bridge backed by per-site useAppStorage namespaces over MessageChannel. Full compatibility with standard Storage APIs is not guaranteed.",
+    "summary": "Dedicated persistent data bridge backed by per-site useAppStorage namespaces over MessageChannel (atomically enforces 2 MiB per key, 16 MiB total per site, and 1,000 keys under exclusive locks). Full compatibility with standard Storage APIs is not guaranteed.",
     "members": {
       "getItem": "Read the stored string for key, or null if absent.",
-      "setItem": "Persist a string value for key. Rejects on expired session, active reset, or quota violation.",
+      "setItem": "Persist a string value for key. Rejects with SecurityError/AbortError on expired session or active reset, and QuotaExceededError when exceeding 2 MiB/key, 16 MiB/site total, or 1,000 keys.",
       "removeItem": "Remove a single stored key.",
       "clear": "Remove all keys persisted for this site.",
       "keys": "List all stored keys for this site.",
@@ -713,6 +713,6 @@
     }
   },
   "browser-runtime.VirtualSiteMode": {
-    "summary": "Delivery mode for local sites: static serves exact files and 404s; spa falls back to index.html strictly for page navigations."
+    "summary": "Delivery mode for local sites: static serves exact files and 404s; spa falls back to the site entry HTML (entryPage, default /index.html) strictly for page navigations while returning 404 for missing assets."
   }
 }

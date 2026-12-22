@@ -657,10 +657,10 @@
     }
   },
   "browser-runtime.TxunStorageBridge": {
-    "summary": "useAppStorage のサイト別名前空間へ MessageChannel 経由でアクセスする専用永続データブリッジ。標準 localStorage との完全互換は保証しません。",
+    "summary": "useAppStorage のサイト別名前空間へ MessageChannel 経由でアクセスする専用永続データブリッジ（1 キー最大 2 MiB・サイト合計 16 MiB・最大 1,000 キーを排他ロック下で原子的判定）。標準 localStorage との完全互換は保証しません。",
     "members": {
       "getItem": "指定キーの文字列値を取得します。存在しない場合は null。",
-      "setItem": "指定キーに文字列値を保存します。セッション失効・削除中・上限超過時は拒否されます。",
+      "setItem": "指定キーに文字列値を保存します。セッション失効・削除中は SecurityError/AbortError、1 キー 2 MiB・サイト合計 16 MiB・1,000 キー超過時は QuotaExceededError で拒否されます。",
       "removeItem": "指定キーのレコードを削除します。",
       "clear": "このサイトの永続データをすべて削除します。",
       "keys": "保存済みキーの一覧を返します。",
@@ -713,6 +713,6 @@
     }
   },
   "browser-runtime.VirtualSiteMode": {
-    "summary": "ローカルサイトの配信モード。static は通常配信、spa はページ遷移要求のみ index.html へフォールバックします。"
+    "summary": "ローカルサイトの配信モード。static は通常配信、spa はページ遷移要求のみサイトのエントリー HTML（entryPage、既定 /index.html）へフォールバックし、欠落した静的資産は 404 を返します。"
   }
 }

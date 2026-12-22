@@ -6,6 +6,7 @@ import {
   createHomeTab,
   createLocalTab,
   createWebTab,
+  normalizeLocalEntryPage,
   useBrowserStore
 } from '../../stores/browser'
 import type { BrowserTab, BrowserTabHistoryEntry } from '../../types/browser'
@@ -18,6 +19,7 @@ import {
   makeLocalSiteId,
   parseVirtualLocalUrl
 } from '../../utils/address'
+import { isHtmlPath } from '../../utils/mime'
 import { isPathWithinRoot } from '../../utils/path-security'
 import BrowserAddressBar from '../browser/BrowserAddressBar.vue'
 import BrowserDevTools from '../browser/BrowserDevTools.vue'
@@ -216,6 +218,16 @@ function pushTabHistory(tab: BrowserTab, entry: BrowserTabHistoryEntry): void {
   tab.historyIndex = tab.history.length - 1
 }
 
+function resolveTabEntryPage(tab: BrowserTab): string {
+  if (tab.kind !== 'local' || !tab.localRoot) return '/index.html'
+  const siteId = makeLocalSiteId(tab.localRoot.mountId, tab.localRoot.path)
+  const project = browser.projects.find(p => p.siteId === siteId)
+  if (project) return normalizeLocalEntryPage(project.entryPage)
+  if (tab.localEntryPage) return normalizeLocalEntryPage(tab.localEntryPage)
+  if (tab.localPage && isHtmlPath(tab.localPage)) return tab.localPage
+  return '/index.html'
+}
+
 function applyHistoryEntry(tab: BrowserTab, entry: BrowserTabHistoryEntry): void {
   if (entry.kind === 'local' && entry.localRoot) {
     const sid = makeLocalSiteId(entry.localRoot.mountId, entry.localRoot.path)
@@ -230,6 +242,11 @@ function applyHistoryEntry(tab: BrowserTab, entry: BrowserTabHistoryEntry): void
   tab.title = entry.title
   tab.localRoot = entry.localRoot ? { ...entry.localRoot } : undefined
   tab.localPage = entry.localPage
+  tab.localEntryPage = entry.kind === 'local'
+    ? (entry.localEntryPage
+        ? normalizeLocalEntryPage(entry.localEntryPage)
+        : (entry.localPage && isHtmlPath(entry.localPage) ? entry.localPage : '/index.html'))
+    : undefined
   tab.localQuery = entry.localQuery
   tab.localHash = entry.localHash
   tab.localMode = entry.localMode
@@ -259,6 +276,7 @@ function navigateTabToWeb(tab: BrowserTab, url: string): void {
   tab.title = title
   tab.localRoot = undefined
   tab.localPage = undefined
+  tab.localEntryPage = undefined
   tab.localQuery = undefined
   tab.localHash = undefined
   tab.suspended = false
@@ -277,7 +295,7 @@ function navigateTabToLocal(
   pagePath: string,
   query = '',
   hash = '',
-  options: { mode?: VirtualSiteMode, liveReload?: boolean } = {}
+  options: { mode?: VirtualSiteMode, liveReload?: boolean, entryPage?: string } = {}
 ): void {
   const normalizedRoot: FileRef = { mountId: rootRef.mountId, path: normalizeFsPath(rootRef.path) }
   const siteId = makeLocalSiteId(normalizedRoot.mountId, normalizedRoot.path)
@@ -287,7 +305,17 @@ function navigateTabToLocal(
   }
   const project = browser.projects.find(p => p.siteId === siteId)
   const cleanPage = pagePath.startsWith('/') ? pagePath : `/${pagePath}`
-  const mode = options.mode ?? project?.mode ?? (tab.kind === 'local' && tab.localRoot && makeLocalSiteId(tab.localRoot.mountId, tab.localRoot.path) === siteId ? tab.localMode : undefined) ?? 'static'
+  const sameSite = tab.kind === 'local'
+    && Boolean(tab.localRoot)
+    && makeLocalSiteId(tab.localRoot!.mountId, tab.localRoot!.path) === siteId
+  const mode = options.mode ?? project?.mode ?? (sameSite ? tab.localMode : undefined) ?? 'static'
+  const entryPage = options.entryPage
+    ? normalizeLocalEntryPage(options.entryPage)
+    : project
+      ? normalizeLocalEntryPage(project.entryPage)
+      : (sameSite && tab.localEntryPage)
+          ? normalizeLocalEntryPage(tab.localEntryPage)
+          : (isHtmlPath(cleanPage) ? cleanPage : '/index.html')
   const liveReload = options.liveReload ?? project?.liveReload ?? tab.liveReload ?? true
   const url = formatVirtualLocalUrl(normalizedRoot, cleanPage, query, hash)
   const title = basenameFsPath(cleanPage) || basenameFsPath(normalizedRoot.path) || normalizedRoot.mountId
@@ -298,6 +326,7 @@ function navigateTabToLocal(
     title,
     localRoot: normalizedRoot,
     localPage: cleanPage,
+    localEntryPage: entryPage,
     localQuery: query,
     localHash: hash,
     localMode: mode
@@ -309,6 +338,7 @@ function navigateTabToLocal(
   tab.title = title
   tab.localRoot = normalizedRoot
   tab.localPage = cleanPage
+  tab.localEntryPage = entryPage
   tab.localQuery = query
   tab.localHash = hash
   tab.localMode = mode
@@ -481,6 +511,7 @@ async function openLocalDirectory(dirRef: FileRef, inNewTab = false): Promise<vo
     const tab = createLocalTab({
       rootRef: normalizedDir,
       pagePath: entryPage,
+      entryPage,
       mode: project?.mode ?? 'static',
       liveReload: project?.liveReload ?? true
     })
@@ -488,7 +519,7 @@ async function openLocalDirectory(dirRef: FileRef, inNewTab = false): Promise<vo
     void browser.recordHistory({ url: tab.url, title: tab.title, kind: 'local' })
     void browser.touchProjectLaunch(siteId)
   } else {
-    openOrNavigateLocal(normalizedDir, entryPage)
+    openOrNavigateLocal(normalizedDir, entryPage, undefined, undefined, entryPage)
   }
 }
 
@@ -500,11 +531,17 @@ async function openLocalFolder(): Promise<void> {
   await openLocalDirectory(dir)
 }
 
-function openOrNavigateLocal(rootRef: FileRef, pagePath: string, mode?: VirtualSiteMode, liveReload?: boolean): void {
+function openOrNavigateLocal(
+  rootRef: FileRef,
+  pagePath: string,
+  mode?: VirtualSiteMode,
+  liveReload?: boolean,
+  entryPage?: string
+): void {
   closeOverlays()
   const tab = activeTab.value
   if (tab && tab.kind === 'home') {
-    navigateTabToLocal(tab, rootRef, pagePath, '', '', { mode, liveReload })
+    navigateTabToLocal(tab, rootRef, pagePath, '', '', { mode, liveReload, entryPage })
     return
   }
   const siteId = makeLocalSiteId(rootRef.mountId, rootRef.path)
@@ -513,9 +550,15 @@ function openOrNavigateLocal(rootRef: FileRef, pagePath: string, mode?: VirtualS
     return
   }
   const project = browser.projects.find(p => p.siteId === siteId)
+  const resolvedEntry = entryPage
+    ? normalizeLocalEntryPage(entryPage)
+    : project
+      ? normalizeLocalEntryPage(project.entryPage)
+      : (isHtmlPath(pagePath) ? pagePath : '/index.html')
   const created = createLocalTab({
     rootRef,
     pagePath,
+    entryPage: resolvedEntry,
     mode: mode ?? project?.mode ?? 'static',
     liveReload: liveReload ?? project?.liveReload ?? true
   })
@@ -525,7 +568,7 @@ function openOrNavigateLocal(rootRef: FileRef, pagePath: string, mode?: VirtualS
 }
 
 function openProject(project: LocalProject): void {
-  openOrNavigateLocal(project.rootRef, project.entryPage, project.mode, project.liveReload)
+  openOrNavigateLocal(project.rootRef, project.entryPage, project.mode, project.liveReload, project.entryPage)
 }
 
 async function handleChangeLocalRoot(): Promise<void> {
@@ -584,12 +627,14 @@ function onLocalHistoryChange(tab: BrowserTab, payload: { mode: 'push' | 'replac
   if (!tab.localRoot) return
   const cleanPage = payload.path.startsWith('/') ? payload.path : `/${payload.path}`
   const url = formatVirtualLocalUrl(tab.localRoot, cleanPage, payload.query, payload.hash)
+  const entryPage = resolveTabEntryPage(tab)
   const entry: BrowserTabHistoryEntry = {
     kind: 'local',
     url,
     title: tab.title,
     localRoot: { ...tab.localRoot },
     localPage: cleanPage,
+    localEntryPage: entryPage,
     localQuery: payload.query,
     localHash: payload.hash,
     localMode: tab.localMode
@@ -602,6 +647,7 @@ function onLocalHistoryChange(tab: BrowserTab, payload: { mode: 'push' | 'replac
   tab.url = url
   tab.inputUrl = url
   tab.localPage = cleanPage
+  tab.localEntryPage = entryPage
   tab.localQuery = payload.query
   tab.localHash = payload.hash
   void browser.recordHistory({ url, title: tab.title, kind: 'local' })
@@ -885,6 +931,7 @@ onBeforeUnmount(() => {
               :tab-id="tab.id"
               :root-ref="tab.localRoot"
               :page-path="tab.localPage || '/index.html'"
+              :entry-page="resolveTabEntryPage(tab)"
               :query="tab.localQuery"
               :hash="tab.localHash"
               :mode="tab.localMode || 'static'"
