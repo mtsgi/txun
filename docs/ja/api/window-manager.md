@@ -25,6 +25,9 @@ keywords:
 
 新規アプリ Layer は起動プラグインで `useDesktopStore().registerApp(meta)` を呼び出します。`AppMeta` に指定する `component` はグローバル auto-import 名（例: `AppsMyApp`）と一致させてください。
 
+- 実行時に追加・解除する独立アプリ（Web アプリ等）は `origin: 'dynamic'` を指定し、`registerApp(meta, { replace: true })` と `unregisterApp(id)` を利用します。組み込みアプリ（`origin !== 'dynamic'`）の上書き・削除は Core 側で拒否されます。
+- タスクバーのピン留め状態は `pinnedAppIds` を唯一の正本とし、`pinAppToTaskbar` / `unpinAppFromTaskbar` で操作します。詳細は [Web アプリの登録と実行](../guide/web-apps.md#window-launcher-taskbar) を参照してください。
+
 <a id="virtual-desktops-and-geometry"></a>
 ## 仮想デスクトップと純粋な座標計算
 

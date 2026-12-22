@@ -22,6 +22,8 @@ keywords:
 
 全タブの終了確認後はアプリからの書き込みを禁止し、名前空間ロックと IndexedDB トランザクションで消去と世代更新を制御します。消去前に取得したハンドルでの遅延保存は AbortError になります。処理前に取得したハンドルを使い続け、古い値を新しいハンドルで再送しないでください。onStorageClear で実行時状態を初期化します。実行元が終了した場合、他のタブはロック解放後に確定済み世代を照合してから起動を再開します。clear() 自体は指定領域の消去だけを行い、終了ガードを呼びません。
 
+Browser と独立 Web アプリのように複数アプリで共有するスコープを削除する場合は、`resetStorageScope(desktop, scopeId, relatedAppIds)` および `registerStorageStopHook(hook)` を使用して関連ウィンドウと実行セッションを全タブで安全に停止してから消去します。詳細は [Web アプリの登録と実行](../guide/web-apps.md#permissions-and-shared-storage) を参照してください。
+
 <a id="hardware-devices"></a>
 ## デバイス・カメラ・PWA API
 

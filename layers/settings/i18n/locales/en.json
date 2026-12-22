@@ -198,7 +198,30 @@
       "unsupportedStorage": "Unsupported",
       "sharedPreviews": "Shared thumbnails",
       "applyLimit": "Apply limit",
-      "resetFailed": "Deletion cancelled"
+      "resetFailed": "Deletion cancelled",
+      "appFilterAll": "All",
+      "appFilterStandard": "Standard apps",
+      "appFilterWebApp": "Web apps",
+      "appTypeStandard": "Standard app",
+      "appTypeWebApp": "Web app",
+      "sharedStorageBadge": "Shared",
+      "sharedStorageSites": "Per-site persistent data (including unregistered & retained sites)",
+      "noSiteStorage": "No saved site data.",
+      "sitePermissions": "Site permissions",
+      "permissionAllowed": "Allowed",
+      "permissionBlocked": "Blocked",
+      "permissionUnavailable": "Unavailable (sandbox restriction)",
+      "permissionHostRequired": "Requires host permission",
+      "pinToTaskbar": "Pin to Taskbar",
+      "unpinFromTaskbar": "Unpin from Taskbar",
+      "unregisterWebApp": "Unregister Web App",
+      "unregisterTitle": "Unregister Web App",
+      "unregisterDescription": "Remove this Web App from the Launcher and Taskbar. Original files on drives are always preserved.",
+      "unregisterKeepData": "Unregister only (keep site data)",
+      "unregisterDeleteData": "Unregister and delete shared site data (affects Browser too)",
+      "unregisterConfirm": "Unregister",
+      "unregisterFailed": "Web App unregistration cancelled.",
+      "clearSiteDataWarning": "Stop Browser tabs and Web App windows running this site across all tabs, then delete shared site data. Original local files are preserved."
     }
   }
 }

@@ -47,4 +47,4 @@ OS 本体（`public/sw.js`）は登録スコープ単位のキャッシュ（`tx
 > [!IMPORTANT]
 > オフライン準備完了表示は、全ドキュメントデータの一括保存に加えて、Service Worker の有効性およびオフライン再起動に必要なアプリシェル HTML・JS/CSS 資産のキャッシュ保存を確認できた場合にのみ有効化されます。Service Worker のない単独 Layer ホストではオンライン閲覧モードとして動作し、誤ってオフライン準備完了とは表示しません。
 
-アプリ別の状態とキャッシュは [useAppStorage](./gallery.md#contract) で分離します。
+アプリ別の状態とキャッシュは [useAppStorage](./gallery.md#contract) で分離します。ローカル Web サイトの二重隔離サンドボックス配信と独立 Web アプリ登録については [ローカル Web 開発](./local-web-development.md#overview) および [Web アプリの登録と実行](./web-apps.md#overview) を参照してください。

@@ -588,5 +588,131 @@
       "stats": "Running and waiting counts",
       "clear": "Invalidate work and remove shared previews"
     }
+  },
+  "window-manager.AppPermissionSummary": {
+    "summary": "Four-state permission summary entry rendered in Settings and Site Info panels.",
+    "members": {
+      "key": "Stable permission identifier.",
+      "label": "Localized display label.",
+      "status": "One of allowed, blocked, unavailable, or host-required.",
+      "detail": "Optional localized explanation."
+    }
+  },
+  "window-manager.AppExtraStorageScope": {
+    "summary": "Additional isolated storage scope managed under an app (such as unregistered local sites or retained data after Web App unregistration).",
+    "members": {
+      "id": "Scope identifier.",
+      "storageKey": "Normalized storage key used for deduplication and reset exclusion.",
+      "label": "Human-readable scope label.",
+      "bytes": "Logical usage in bytes.",
+      "clear": "Locked, close-guarded clear handler for this scope."
+    }
+  },
+  "window-manager.AppStorageDescriptor": {
+    "summary": "Contract exposed by dynamic apps or apps with shared storage to integrate with Settings -> Apps.",
+    "members": {
+      "storageKey": "Normalized key used to prevent double counting and coordinate cross-tab reset gates.",
+      "shared": "Whether this scope is shared with another app.",
+      "sharedDescription": "Localized note describing shared ownership or browser constraints.",
+      "clearWarning": "Localized confirmation message before clearing data.",
+      "measureData": "Measure logical data usage in bytes.",
+      "measureCache": "Measure logical cache usage in bytes.",
+      "clearData": "Delete data with close guards and cross-tab locking.",
+      "clearCache": "Clear cache without stopping running windows.",
+      "permissions": "Return current permission summaries.",
+      "unregister": "Unregister a dynamic app with optional site data deletion.",
+      "canClearData": "Whether data clearing is available.",
+      "canDeleteDataOnUnregister": "Whether unregistration offers a choice to delete shared site data.",
+      "targetLabel": "Auxiliary label showing target site or start URL.",
+      "extraScopes": "Return additional managed storage scopes."
+    }
+  },
+  "devices-storage.StorageStopHook": {
+    "summary": "Hook invoked during shared storage scope reset to safely stop active runtime sessions before clearing."
+  },
+  "devices-storage.registerStorageStopHook": {
+    "summary": "Register a stop hook for shared storage scope resets. Returns a disposer function."
+  },
+  "devices-storage.resetStorageScope": {
+    "summary": "Coordinate Web Locks, BroadcastChannel, and localStorage gating across tabs to stop related windows/sessions and clear a shared storage scope."
+  },
+  "browser-runtime.TxunRuntimeApi": {
+    "summary": "Dedicated runtime bridge (window.txun) exposed inside local website double-nested opaque sandboxes.",
+    "members": {
+      "version": "Runtime bridge protocol version ('1').",
+      "location": "Current virtual local URL and normalized path metadata.",
+      "storage": "Site-isolated asynchronous key-value persistence bridge.",
+      "files": "Explicit user-mediated file picker and save bridge via Core file dialogs."
+    }
+  },
+  "browser-runtime.TxunLocationInfo": {
+    "summary": "Read-only virtual location metadata exposed on window.txun.location.",
+    "members": {
+      "virtualUrl": "Full txun://local/... virtual address.",
+      "pathname": "Normalized path relative to the site root (for example, /index.html).",
+      "search": "Query string including leading ?.",
+      "hash": "Hash fragment including leading #.",
+      "siteId": "Normalized site identifier (local:<mountId>:<rootPath>).",
+      "href": "Site-relative combination of pathname, search, and hash."
+    }
+  },
+  "browser-runtime.TxunStorageBridge": {
+    "summary": "Dedicated persistent data bridge backed by per-site useAppStorage namespaces over MessageChannel (atomically enforces 2 MiB per key, 16 MiB total per site, and 1,000 keys under exclusive locks). Full compatibility with standard Storage APIs is not guaranteed.",
+    "members": {
+      "getItem": "Read the stored string for key, or null if absent.",
+      "setItem": "Persist a string value for key. Rejects with SecurityError/AbortError on expired session or active reset, and QuotaExceededError when exceeding 2 MiB/key, 16 MiB/site total, or 1,000 keys.",
+      "removeItem": "Remove a single stored key.",
+      "clear": "Remove all keys persisted for this site.",
+      "keys": "List all stored keys for this site.",
+      "usage": "Return logical byte usage for this site."
+    }
+  },
+  "browser-runtime.TxunFilesBridge": {
+    "summary": "Explicit file pick and save bridge backed by TxunOS Core shared file dialogs.",
+    "members": {
+      "pickFiles": "Prompt the user to choose one or more files and return snapshots. Returns an empty array when cancelled.",
+      "saveFile": "Prompt the user to choose a destination and write file content."
+    }
+  },
+  "browser-runtime.TxunPickedFile": {
+    "summary": "Immutable snapshot of a file selected through window.txun.files.pickFiles().",
+    "members": {
+      "name": "Filename.",
+      "type": "MIME type.",
+      "size": "File size in bytes.",
+      "lastModified": "Last modified timestamp in epoch milliseconds.",
+      "bytes": "Raw file bytes (Uint8Array).",
+      "text": "Decode file bytes as UTF-8 text.",
+      "arrayBuffer": "Return a detached ArrayBuffer copy of the bytes."
+    }
+  },
+  "browser-runtime.TxunPickFilesOptions": {
+    "summary": "Options passed to window.txun.files.pickFiles().",
+    "members": {
+      "multiple": "Allow selecting multiple files.",
+      "extensions": "Allowed file extensions without leading dots.",
+      "title": "Dialog title."
+    }
+  },
+  "browser-runtime.TxunSaveFileOptions": {
+    "summary": "Options passed to window.txun.files.saveFile().",
+    "members": {
+      "suggestedName": "Suggested filename.",
+      "content": "String or binary content to write.",
+      "mimeType": "Content MIME type.",
+      "extensions": "Allowed file extensions.",
+      "title": "Dialog title."
+    }
+  },
+  "browser-runtime.TxunSaveFileResult": {
+    "summary": "Result returned by window.txun.files.saveFile().",
+    "members": {
+      "saved": "True when the file was written; false when cancelled.",
+      "name": "Saved filename.",
+      "bytes": "Number of bytes written."
+    }
+  },
+  "browser-runtime.VirtualSiteMode": {
+    "summary": "Delivery mode for local sites: static serves exact files and 404s; spa falls back to the site entry HTML (entryPage, default /index.html) strictly for page navigations while returning 404 for missing assets."
   }
 }

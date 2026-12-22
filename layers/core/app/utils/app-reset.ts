@@ -3,14 +3,36 @@ import { storageArea, storageLock, reconcileReset } from '../composables/useAppS
 import { duringClose, preparing, holdReset, releaseReset, resetPrefix, resetToken } from './reset-gate'
 
 type Desktop = ReturnType<typeof useDesktopStore>
+export type StorageStopHook = (scopeId: string, token: string, desktop: Desktop) => Promise<boolean>
+
 const prefix = 'txun:desktop:'
+const stopHooks = new Set<StorageStopHook>()
 let bus: BroadcastChannel | undefined
 let client = ''
 let registered = false
 
-async function stop(desktop: Desktop, id: string, token: string) {
-  const ids = desktop.windows.filter(w => w.appId === id).map(w => w.id)
-  return !ids.length || duringClose(id, token, async () => (await desktop.closeWindows(ids)) && !desktop.windows.some(w => w.appId === id))
+/** 共有ストレージ削除時に追加の停止処理・終了ガードを参加させるフックを登録する。 */
+export function registerStorageStopHook(hook: StorageStopHook): () => void {
+  stopHooks.add(hook)
+  return () => {
+    stopHooks.delete(hook)
+  }
+}
+
+async function stopScope(desktop: Desktop, scopeId: string, relatedAppIds: readonly string[], token: string) {
+  const targetApps = new Set([scopeId, ...relatedAppIds])
+  const ids = desktop.windows.filter(w => targetApps.has(w.appId)).map(w => w.id)
+  return duringClose(scopeId, token, async () => {
+    if (ids.length) {
+      const closed = (await desktop.closeWindows(ids)) && !desktop.windows.some(w => targetApps.has(w.appId))
+      if (!closed) return false
+    }
+    for (const hook of stopHooks) {
+      const ok = await hook(scopeId, token, desktop).catch(() => false)
+      if (!ok) return false
+    }
+    return true
+  })
 }
 
 const observed = new Set<string>()
@@ -40,7 +62,8 @@ export async function registerDesktop(desktop: Desktop) {
   bus.onmessage = async ({ data }) => {
     if (data.kind !== 'stop' || resetToken(data.id) !== data.token) return
     observe(data.id)
-    const ok = await stop(desktop, data.id, data.token).catch(() => false)
+    const related = Array.isArray(data.relatedAppIds) ? data.relatedAppIds.filter((x: unknown): x is string => typeof x === 'string') : []
+    const ok = await stopScope(desktop, data.id, related, data.token).catch(() => false)
     bus?.postMessage({ kind: 'ack', token: data.token, client, ok })
   }
   window.addEventListener('storage', ({ key, newValue }) => {
@@ -60,20 +83,22 @@ export async function registerDesktop(desktop: Desktop) {
   registered = true
 }
 
-export async function resetApp(desktop: Desktop, id: string) {
-  if (!id || id.startsWith('@system/')) return false
+/** 任意のストレージ領域を、全タブの関連ウィンドウと停止フックの同意後に安全消去する。 */
+export async function resetStorageScope(desktop: Desktop, scopeId: string, relatedAppIds: readonly string[] = []): Promise<boolean> {
+  if (!scopeId || scopeId.startsWith('@system/')) return false
   if (!registered || !bus || !globalThis.BroadcastChannel || !globalThis.navigator?.locks?.query
-    || !navigator.locks.request || !globalThis.localStorage || resetToken(id)) return false
+    || !navigator.locks.request || !globalThis.localStorage || resetToken(scopeId)) return false
   const channel = bus
-  return storageLock('reset:' + id, async () => {
+  const related = [...new Set(relatedAppIds.filter(id => id && !id.startsWith('@system/')))]
+  return storageLock('reset:' + scopeId, async () => {
     const token = crypto.randomUUID()
     let timer: ReturnType<typeof setTimeout> | undefined
     let handler: ((e: MessageEvent) => void) | undefined
     try {
-      localStorage.setItem(resetPrefix + id, 'prepare:' + token)
-      if (resetToken(id) !== token) return false
-      holdReset(id, token)
-      if (!(await stop(desktop, id, token))) return false
+      localStorage.setItem(resetPrefix + scopeId, 'prepare:' + token)
+      if (resetToken(scopeId) !== token) return false
+      holdReset(scopeId, token)
+      if (!(await stopScope(desktop, scopeId, related, token))) return false
       const { held } = await navigator.locks.query()
       if (!held?.some(lock => lock.name === prefix + client)) return false
       const peers = new Set(held.flatMap(({ name }) =>
@@ -86,25 +111,29 @@ export async function resetApp(desktop: Desktop, id: string) {
             if (!data.ok || !peers.size) resolve(data.ok)
           }
           channel.addEventListener('message', handler)
-          channel.postMessage({ kind: 'stop', id, token })
+          channel.postMessage({ kind: 'stop', id: scopeId, relatedAppIds: related, token })
         })
         if (!agreed) return false
       }
       // All guards have committed. Close the persistence gate before checking
       // writers. clear() also serializes on the namespace lock and IDB transaction.
-      if (!preparing(id, token)) return false
-      localStorage.setItem(resetPrefix + id, token)
+      if (!preparing(scopeId, token)) return false
+      localStorage.setItem(resetPrefix + scopeId, token)
       // An unbounded OPFS stream may own the namespace lock. Do not wait
       // forever or delete the previous file underneath that writer.
-      if ((await navigator.locks.query()).held?.some(lock => lock.name === 'txun:' + JSON.stringify([id, 'data']))) return false
-      await storageArea(id, 'data', token).clear()
+      if ((await navigator.locks.query()).held?.some(lock => lock.name === 'txun:' + JSON.stringify([scopeId, 'data']))) return false
+      await storageArea(scopeId, 'data', token).clear()
       return true
     } finally {
       clearTimeout(timer)
       if (handler) channel.removeEventListener('message', handler)
-      releaseReset(id, token)
+      releaseReset(scopeId, token)
     }
   })
+}
+
+export async function resetApp(desktop: Desktop, id: string) {
+  return resetStorageScope(desktop, id)
 }
 
 export function legacyKey(key: string) {

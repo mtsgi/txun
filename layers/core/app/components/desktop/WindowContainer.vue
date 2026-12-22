@@ -14,8 +14,8 @@ const props = defineProps<{
 
 const store = useDesktopStore()
 const dialogs = useWindowDialogStore()
-// 非表示のウィンドウでもダイアログホストと使用中のアプリを保持する。
-const retained = computed(() => new Set(store.apps.filter(app => app.intents?.length).map(app => app.id)))
+// 非表示のウィンドウでもダイアログホスト・Intent 受信アプリ・動的 Web アプリを保持する。
+const retained = computed(() => new Set(store.apps.filter(app => app.intents?.length || app.origin === 'dynamic').map(app => app.id)))
 
 const transitionName = ref('window')
 watch(() => store.activeVirtualDesktopId, async () => {

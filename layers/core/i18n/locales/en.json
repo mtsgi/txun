@@ -78,7 +78,9 @@
         "folder_delete": "Delete",
         "add_to_folder": "Add to Folder",
         "remove_from_folder": "Remove from Folder",
-        "open": "Open"
+        "open": "Open",
+        "pin_to_taskbar": "Pin to Taskbar",
+        "unpin_from_taskbar": "Unpin from Taskbar"
       },
       "virtualDesktop": {
         "title": "Virtual Desktops",

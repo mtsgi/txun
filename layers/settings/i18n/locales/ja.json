@@ -198,7 +198,30 @@
       "unsupportedStorage": "非対応",
       "sharedPreviews": "共通サムネイル",
       "applyLimit": "上限を適用",
-      "resetFailed": "削除を中止しました"
+      "resetFailed": "削除を中止しました",
+      "appFilterAll": "すべて",
+      "appFilterStandard": "標準アプリ",
+      "appFilterWebApp": "Web アプリ",
+      "appTypeStandard": "標準アプリ",
+      "appTypeWebApp": "Web アプリ",
+      "sharedStorageBadge": "共有",
+      "sharedStorageSites": "サイト別永続データ（未登録サイト・保持データ含む）",
+      "noSiteStorage": "保存されたサイトデータはありません。",
+      "sitePermissions": "サイト権限",
+      "permissionAllowed": "許可",
+      "permissionBlocked": "ブロック",
+      "permissionUnavailable": "環境制約により利用不可",
+      "permissionHostRequired": "ホスト側の許可が必要",
+      "pinToTaskbar": "タスクバーにピン留め",
+      "unpinFromTaskbar": "タスクバーからピン留め解除",
+      "unregisterWebApp": "Web アプリの登録を解除",
+      "unregisterTitle": "Web アプリの登録を解除",
+      "unregisterDescription": "ランチャーとタスクバーからこの Web アプリを削除します。ローカルドライブの原本ファイルは消去されません。",
+      "unregisterKeepData": "登録のみ解除（サイトデータを保持）",
+      "unregisterDeleteData": "登録を解除し、共有サイトデータも削除（Browser 側にも影響）",
+      "unregisterConfirm": "登録を解除",
+      "unregisterFailed": "Web アプリの登録解除を中止しました。",
+      "clearSiteDataWarning": "このサイトを実行中の全タブの Browser・Web アプリを停止し、共有サイトデータを削除します。ローカルの原本ファイルは保持されます。"
     }
   }
 }

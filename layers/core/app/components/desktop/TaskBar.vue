@@ -1,17 +1,48 @@
 <script setup lang="ts">
 import { useDesktopStore } from '../../stores/desktop'
 import { useClipboardStore } from '../../stores/clipboard'
-import type { WindowState, AppIconColor } from '../../stores/desktop'
+import type { AppMeta, WindowState, AppIconColor } from '../../stores/desktop'
 import type { CSSProperties } from 'vue'
 
 const store = useDesktopStore()
 const clipboardStore = useClipboardStore()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { toggleLauncher, isOpen: launcherOpen } = useLauncher()
 const { toggleSpotlight } = useSpotlight()
 const { toggleOverview } = useVirtualDesktop()
 
 defineProps<{ screenWidth: number, isMobile: boolean }>()
+
+const appLabel = (app: AppMeta) => (app.nameKey && te(app.nameKey) ? t(app.nameKey) : app.name)
+const pinnedApps = computed(() =>
+  store.pinnedAppIds
+    .map(id => store.apps.find(a => a.id === id))
+    .filter((app): app is AppMeta => Boolean(app))
+)
+
+function onPinnedAppClick(app: AppMeta) {
+  const existing = store.activeWindows.find(w => w.appId === app.id)
+  if (existing) {
+    onTaskClick(existing)
+    return
+  }
+  store.openWindow(app)
+}
+
+function pinnedAppMenuItems(app: AppMeta) {
+  return [[
+    {
+      label: t('core.desktop.launcher.open'),
+      icon: 'i-lucide-external-link',
+      onSelect: () => store.openWindow(app)
+    },
+    {
+      label: t('core.desktop.launcher.unpin_from_taskbar'),
+      icon: 'i-lucide-pin-off',
+      onSelect: () => store.unpinAppFromTaskbar(app.id)
+    }
+  ]]
+}
 
 /** タスクバーサイズ設定値 → px 変換マップ */
 const TASKBAR_SIZE_PX = { sm: 36, md: 48, lg: 64 } as const
@@ -490,6 +521,45 @@ const clockContextMenuItems = computed(() => {
         class="sep"
       />
 
+      <!-- Pinned apps -->
+      <template v-if="pinnedApps.length > 0">
+        <UContextMenu
+          v-for="app in pinnedApps"
+          :key="`pinned-${app.id}`"
+          :items="pinnedAppMenuItems(app)"
+        >
+          <UTooltip :text="appLabel(app)">
+            <UButton
+              :size="btnSize"
+              :variant="store.activeWindows.some(w => w.appId === app.id && !w.isMinimized) ? 'soft' : 'ghost'"
+              color="neutral"
+              :aria-label="appLabel(app)"
+              :data-pinned-app-id="app.id"
+              @click="onPinnedAppClick(app)"
+            >
+              <img
+                v-if="app.iconUrl"
+                :src="app.iconUrl"
+                :alt="appLabel(app)"
+                class="task-icon size-5 rounded-sm object-cover"
+              >
+              <UIcon
+                v-else
+                :name="app.icon"
+                class="task-icon"
+                :size="taskIconSize"
+                :style="app.themeColor ? { color: app.themeColor } : undefined"
+              />
+            </UButton>
+          </UTooltip>
+        </UContextMenu>
+
+        <USeparator
+          :orientation="isVertical ? 'horizontal' : 'vertical'"
+          class="sep"
+        />
+      </template>
+
       <!-- Open windows -->
       <div
         class="task-list"
@@ -511,7 +581,14 @@ const clockContextMenuItems = computed(() => {
               }]"
               @click="onTaskClick(win)"
             >
+              <img
+                v-if="win.iconUrl"
+                :src="win.iconUrl"
+                :alt="win.title"
+                class="task-icon size-5 rounded-sm object-cover"
+              >
               <UIcon
+                v-else
                 :name="win.icon"
                 class="task-icon"
                 :size="taskIconSize"

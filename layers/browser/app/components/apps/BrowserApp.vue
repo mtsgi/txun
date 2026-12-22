@@ -1,844 +1,1126 @@
 <script setup lang="ts">
 import { useIntentStore } from '#layers/txunos-core/app/stores/intent'
-import { basenameFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
+import { basenameFsPath, dirnameFsPath, normalizeFsPath } from '#layers/txunos-core/app/utils/filesystem-path'
 import type { FileRef } from '#layers/txunos-core/app/utils/filesystem-types'
-import IsolatedHtmlPreview from '#layers/txunos-core/app/components/IsolatedHtmlPreview.vue'
+import {
+  createHomeTab,
+  createLocalTab,
+  createWebTab,
+  normalizeLocalEntryPage,
+  useBrowserStore
+} from '../../stores/browser'
+import type { BrowserTab, BrowserTabHistoryEntry } from '../../types/browser'
+import type { VirtualSiteMode } from '../../types/runtime'
+import type { LocalProject, WebAppRecord } from '../../types/site'
+import {
+  classifyAddressInput,
+  formatVirtualLocalUrl,
+  makeExternalSiteId,
+  makeLocalSiteId,
+  parseVirtualLocalUrl
+} from '../../utils/address'
+import { isHtmlPath } from '../../utils/mime'
+import { isPathWithinRoot } from '../../utils/path-security'
+import BrowserAddressBar from '../browser/BrowserAddressBar.vue'
+import BrowserDevTools from '../browser/BrowserDevTools.vue'
+import BrowserDownloads from '../browser/BrowserDownloads.vue'
+import BrowserExternalFrame from '../browser/BrowserExternalFrame.vue'
+import BrowserHome from '../browser/BrowserHome.vue'
+import BrowserLocalFrame from '../browser/BrowserLocalFrame.vue'
+import BrowserSettingsPanel from '../browser/BrowserSettingsPanel.vue'
+import BrowserSiteInfoPopover from '../browser/BrowserSiteInfoPopover.vue'
+import BrowserTabBar from '../browser/BrowserTabBar.vue'
+import BrowserWebAppDialog from '../browser/BrowserWebAppDialog.vue'
 
 const { windowId } = defineProps<{ windowId: string }>()
+
 const { t } = useI18n()
-const { saveState, loadState } = useAppStorage('browser')
-const { readTextFile } = useFileSystem()
-const { resolveCandidates } = useIntent()
-const { notify } = useDesktopNotification()
+const browser = useBrowserStore()
+const desktop = useDesktopStore()
+const fs = useFileSystem()
 const intentStore = useIntentStore()
+const { resolveCandidates, dispatchIntent } = useIntent(windowId)
+const fileDialog = useFileDialog(windowId)
+const dialog = useWindowDialog(windowId)
+const { notify } = useDesktopNotification()
 
-/** ブラウザタブの状態 */
-interface BrowserTab {
-  id: string
-  url: string
-  inputUrl: string
-  title: string
-  historyUrls: string[]
-  historyIndex: number
-  isLoading: boolean
-  localFile?: FileRef
-}
-
-/** ブックマークの型 */
-interface Bookmark {
-  url: string
-  title: string
-}
-
-/** ブラウザ設定の型 */
-interface BrowserSettings {
-  homeUrl: string
-}
-
-const BOOKMARK_KEY = 'bookmarks'
-const SETTINGS_KEY = 'settings'
-const DEFAULT_HOME = 'https://example.com'
-
-/** タブ一覧 */
-const tabs = ref<BrowserTab[]>(intentStore.hasPending(windowId) ? [] : [createTab(DEFAULT_HOME)])
-/** 現在アクティブなタブの ID */
-const activeTabId = ref(tabs.value[0]?.id ?? '')
-/** ブックマーク一覧 */
-const bookmarks = ref<Bookmark[]>([])
-/** ホームページ URL（設定画面で変更可） */
-const homeUrl = ref(DEFAULT_HOME)
-/** 設定画面を表示中か */
+const addressBarRef = ref<{ focusAddress?: () => void } | null>(null)
 const showSettings = ref(false)
-/** 設定画面で編集中の一時ホームページ URL */
-const editingHomeUrl = ref(DEFAULT_HOME)
+const showSiteInfo = ref(false)
+const showDownloads = ref(false)
+const showDevTools = ref(false)
+const showWebAppDialog = ref(false)
+const editingWebApp = ref<WebAppRecord | null>(null)
+const deviceWidth = ref<number | null>(null)
+const deviceHeight = ref<number | null>(null)
 
-/** 現在のタブ */
-const activeTab = computed<BrowserTab | undefined>(
-  () => tabs.value.find(t => t.id === activeTabId.value)
-)
+// ウィンドウ初期バケットのセットアップ（別ウィンドウからのタブ分離・引数起動・Intent 待ちに対応）
+const winArgs = desktop.getWindowById(windowId)?.args
+const hasPreexistingBucket = Boolean(browser.windowBuckets[windowId]?.tabs.length)
+const openedWithExplicitArgs = Boolean(winArgs?.detachedTab || winArgs?.openUrl || winArgs?.openLocal)
 
-const previewDocument = shallowRef<string>()
-const previewError = ref(false)
-const previewRevision = ref(0)
-
-watch([() => activeTab.value?.localFile, activeTabId, showSettings, previewRevision], async ([file, id, settings], _, onCleanup) => {
-  let stale = false
-  previewDocument.value = undefined
-  previewError.value = false
-  const tab = tabs.value.find(entry => entry.id === id)
-  if (!file || settings || !tab) return
-  onCleanup(() => {
-    stale = true
-    tab.isLoading = false
-  })
-  tab.isLoading = true
-  try {
-    const html = await readTextFile(file)
-    if (!stale) previewDocument.value = html
-  } catch {
-    if (!stale) previewError.value = true
-  } finally {
-    if (!stale) tab.isLoading = false
-  }
-})
-
-/** 現在の URL が HTTPS かどうか */
-const isSecure = computed(() => activeTab.value?.url.startsWith('https://') ?? false)
-
-/** 現在の URL がブックマーク済みかどうか */
-const isBookmarked = computed(() =>
-  bookmarks.value.some(b => b.url === activeTab.value?.url)
-)
-
-/** 戻れるか */
-const canGoBack = computed(() => {
-  const tab = activeTab.value
-  return tab != null && tab.historyIndex > 0
-})
-
-/** 進めるか */
-const canGoForward = computed(() => {
-  const tab = activeTab.value
-  return tab != null && tab.historyIndex < tab.historyUrls.length - 1
-})
-
-/** 新しいタブを作成する */
-function createTab(url: string): BrowserTab {
-  return {
-    id: `tab-${crypto.randomUUID()}`,
-    url,
-    inputUrl: url,
-    title: url,
-    historyUrls: [url],
-    historyIndex: 0,
-    isLoading: false
+if (!hasPreexistingBucket) {
+  if (intentStore.hasPending(windowId)) {
+    browser.windowBuckets[windowId] = { activeTabId: '', tabs: [] }
+  } else if (typeof winArgs?.openUrl === 'string' && winArgs.openUrl) {
+    const tab = createTabFromTargetUrl(winArgs.openUrl)
+    browser.registerWindowBucket(windowId, [tab], tab.id)
+  } else if (winArgs?.openLocal && typeof winArgs.openLocal === 'object') {
+    const localArg = winArgs.openLocal as { rootRef?: FileRef, pagePath?: string, query?: string, hash?: string, mode?: VirtualSiteMode }
+    if (localArg.rootRef) {
+      const tab = createLocalTab({
+        rootRef: localArg.rootRef,
+        pagePath: localArg.pagePath || '/index.html',
+        query: localArg.query,
+        hash: localArg.hash,
+        mode: localArg.mode
+      })
+      browser.registerWindowBucket(windowId, [tab], tab.id)
+    } else {
+      browser.registerWindowBucket(windowId)
+    }
+  } else {
+    browser.registerWindowBucket(windowId)
   }
 }
 
-/** 新しいタブを追加する */
-function addTab(): void {
-  insertTab(createTab(homeUrl.value))
+const bucket = computed(() => browser.getWindowBucket(windowId))
+const tabs = computed(() => bucket.value.tabs)
+const activeTabId = computed({
+  get: () => bucket.value.activeTabId,
+  set: (id: string) => {
+    bucket.value.activeTabId = id
+    browser.scheduleSessionSave()
+  }
+})
+const activeTab = computed<BrowserTab | undefined>(() =>
+  tabs.value.find(tab => tab.id === activeTabId.value)
+)
+
+const isWindowVisible = computed(() => {
+  const win = desktop.getWindowById(windowId)
+  return Boolean(win && !win.isMinimized && win.virtualDesktopId === desktop.activeVirtualDesktopId)
+})
+
+const activeDownloadsCount = computed(() =>
+  browser.downloads.filter(dl => dl.status === 'in-progress').length
+)
+
+const canGoBack = computed(() => Boolean(activeTab.value && activeTab.value.historyIndex > 0))
+const canGoForward = computed(() => Boolean(activeTab.value && activeTab.value.historyIndex < activeTab.value.history.length - 1))
+
+const isBookmarked = computed(() =>
+  Boolean(activeTab.value?.url && browser.bookmarks.some(bm => bm.url === activeTab.value?.url))
+)
+
+const activeSiteId = computed(() => {
+  const tab = activeTab.value
+  if (!tab) return null
+  if (tab.kind === 'local' && tab.localRoot) return makeLocalSiteId(tab.localRoot.mountId, tab.localRoot.path)
+  if (tab.kind === 'web' && tab.url) return makeExternalSiteId(tab.url)
+  return null
+})
+
+const isRegisteredWebApp = computed(() =>
+  Boolean(activeSiteId.value && browser.findWebAppBySiteId(activeSiteId.value))
+)
+
+function createTabFromTargetUrl(raw: string): BrowserTab {
+  const parsedLocal = parseVirtualLocalUrl(raw)
+  if (parsedLocal) {
+    const project = browser.projects.find(p => p.siteId === makeLocalSiteId(parsedLocal.rootRef.mountId, parsedLocal.rootRef.path))
+    return createLocalTab({
+      rootRef: parsedLocal.rootRef,
+      pagePath: parsedLocal.pagePath,
+      query: parsedLocal.query,
+      hash: parsedLocal.hash,
+      mode: project?.mode ?? 'static',
+      liveReload: project?.liveReload ?? true
+    })
+  }
+  return createWebTab(raw)
+}
+
+function closeOverlays(): void {
+  showSettings.value = false
+  showSiteInfo.value = false
+  showDownloads.value = false
+  showWebAppDialog.value = false
+  editingWebApp.value = null
 }
 
 function insertTab(tab: BrowserTab): void {
-  tabs.value.push(tab)
+  bucket.value.tabs.push(tab)
+  bucket.value.tabs.sort((a, b) => Number(b.pinned) - Number(a.pinned))
   activeTabId.value = tab.id
+  browser.scheduleSessionSave()
 }
 
-/** タブを閉じる。最後のローカルプレビューは、空のホームタブに戻す。 */
-function closeTab(id: string): void {
-  if (tabs.value.length === 1) {
-    if (!tabs.value[0]?.localFile) return
-    const home = createTab(homeUrl.value)
-    tabs.value = [home]
-    activeTabId.value = home.id
-    return
-  }
-  const idx = tabs.value.findIndex(t => t.id === id)
-  if (idx === -1) return
-  tabs.value.splice(idx, 1)
-  if (activeTabId.value === id) {
-    const next = tabs.value[Math.min(idx, tabs.value.length - 1)]
-    if (next) activeTabId.value = next.id
+function addTab(): void {
+  closeOverlays()
+  if (browser.settings.homeMode === 'custom' && browser.settings.homeUrl) {
+    insertTab(createWebTab(browser.settings.homeUrl))
+  } else {
+    insertTab(createHomeTab())
   }
 }
 
-/** アドレスバーの内容でナビゲートする */
-function navigate(): void {
-  const tab = activeTab.value
-  if (!tab || tab.localFile) return
-  let target = tab.inputUrl.trim()
+function selectTab(tabId: string): void {
+  const previousId = activeTabId.value
+  const target = tabs.value.find(tab => tab.id === tabId)
   if (!target) return
-  if (!/^https?:\/\//i.test(target)) target = 'https://' + target
-  applyNavigation(tab, target)
+  activeTabId.value = tabId
+  if (previousId !== tabId) {
+    if (target.lazy || target.suspended) {
+      browser.unsuspendTab(windowId, tabId)
+    } else if (target.pendingReload) {
+      target.pendingReload = false
+      target.revision++
+    }
+    target.lastActiveAt = Date.now()
+  }
 }
 
-/** タブに URL をナビゲートする（履歴管理込み） */
-function applyNavigation(tab: BrowserTab, url: string): void {
-  tab.historyUrls.splice(tab.historyIndex + 1)
-  tab.historyUrls.push(url)
-  tab.historyIndex = tab.historyUrls.length - 1
+function closeTab(tabId: string): void {
+  const idx = bucket.value.tabs.findIndex(tab => tab.id === tabId)
+  if (idx === -1) return
+  const target = bucket.value.tabs[idx]!
+  if (bucket.value.tabs.length === 1 && target.kind === 'home') return
+
+  browser.pushClosedTab(target)
+  browser.clearDevToolsForTab(tabId)
+  bucket.value.tabs.splice(idx, 1)
+
+  if (bucket.value.tabs.length === 0) {
+    const home = createHomeTab()
+    bucket.value.tabs.push(home)
+    activeTabId.value = home.id
+  } else if (activeTabId.value === tabId) {
+    const next = bucket.value.tabs[Math.min(idx, bucket.value.tabs.length - 1)]!
+    activeTabId.value = next.id
+    if (next.lazy || next.suspended) browser.unsuspendTab(windowId, next.id)
+  }
+  browser.scheduleSessionSave()
+}
+
+function reopenClosedTab(): void {
+  const restored = browser.popClosedTab()
+  if (!restored) return
+  insertTab(restored)
+}
+
+function pushTabHistory(tab: BrowserTab, entry: BrowserTabHistoryEntry): void {
+  tab.history.splice(tab.historyIndex + 1)
+  tab.history.push(entry)
+  if (tab.history.length > 100) {
+    tab.history.splice(0, tab.history.length - 100)
+  }
+  tab.historyIndex = tab.history.length - 1
+}
+
+function resolveTabEntryPage(tab: BrowserTab): string {
+  if (tab.kind !== 'local' || !tab.localRoot) return '/index.html'
+  const siteId = makeLocalSiteId(tab.localRoot.mountId, tab.localRoot.path)
+  const project = browser.projects.find(p => p.siteId === siteId)
+  if (project) return normalizeLocalEntryPage(project.entryPage)
+  if (tab.localEntryPage) return normalizeLocalEntryPage(tab.localEntryPage)
+  if (tab.localPage && isHtmlPath(tab.localPage)) return tab.localPage
+  return '/index.html'
+}
+
+function applyHistoryEntry(tab: BrowserTab, entry: BrowserTabHistoryEntry): void {
+  if (entry.kind === 'local' && entry.localRoot) {
+    const sid = makeLocalSiteId(entry.localRoot.mountId, entry.localRoot.path)
+    if (browser.isSiteResetting(sid)) {
+      notify(t('apps.browser.siteDataResetBlocked'), { type: 'warning' })
+      return
+    }
+  }
+  tab.kind = entry.kind
+  tab.url = entry.url
+  tab.inputUrl = entry.url
+  tab.title = entry.title
+  tab.localRoot = entry.localRoot ? { ...entry.localRoot } : undefined
+  tab.localPage = entry.localPage
+  tab.localEntryPage = entry.kind === 'local'
+    ? (entry.localEntryPage
+        ? normalizeLocalEntryPage(entry.localEntryPage)
+        : (entry.localPage && isHtmlPath(entry.localPage) ? entry.localPage : '/index.html'))
+    : undefined
+  tab.localQuery = entry.localQuery
+  tab.localHash = entry.localHash
+  tab.localMode = entry.localMode
+  tab.suspended = false
+  tab.lazy = false
+  tab.pendingReload = false
+  tab.hasUserActivity = false
+  tab.isLoading = entry.kind !== 'home'
+  tab.lastActiveAt = Date.now()
+  tab.revision++
+  browser.scheduleSessionSave()
+}
+
+function navigateTabToWeb(tab: BrowserTab, url: string): void {
+  const title = (() => {
+    try {
+      return new URL(url).hostname || url
+    } catch {
+      return url
+    }
+  })()
+  const entry: BrowserTabHistoryEntry = { kind: 'web', url, title }
+  pushTabHistory(tab, entry)
+  tab.kind = 'web'
   tab.url = url
   tab.inputUrl = url
-  tab.title = url
+  tab.title = title
+  tab.localRoot = undefined
+  tab.localPage = undefined
+  tab.localEntryPage = undefined
+  tab.localQuery = undefined
+  tab.localHash = undefined
+  tab.suspended = false
+  tab.lazy = false
+  tab.hasUserActivity = false
   tab.isLoading = true
+  tab.lastActiveAt = Date.now()
+  tab.revision++
+  void browser.recordHistory({ url, title, kind: 'web' })
+  browser.scheduleSessionSave()
 }
 
-/** 戻る */
+function navigateTabToLocal(
+  tab: BrowserTab,
+  rootRef: FileRef,
+  pagePath: string,
+  query = '',
+  hash = '',
+  options: { mode?: VirtualSiteMode, liveReload?: boolean, entryPage?: string } = {}
+): void {
+  const normalizedRoot: FileRef = { mountId: rootRef.mountId, path: normalizeFsPath(rootRef.path) }
+  const siteId = makeLocalSiteId(normalizedRoot.mountId, normalizedRoot.path)
+  if (browser.isSiteResetting(siteId)) {
+    notify(t('apps.browser.siteDataResetBlocked'), { type: 'warning' })
+    return
+  }
+  const project = browser.projects.find(p => p.siteId === siteId)
+  const cleanPage = pagePath.startsWith('/') ? pagePath : `/${pagePath}`
+  const sameSite = tab.kind === 'local'
+    && Boolean(tab.localRoot)
+    && makeLocalSiteId(tab.localRoot!.mountId, tab.localRoot!.path) === siteId
+  const mode = options.mode ?? project?.mode ?? (sameSite ? tab.localMode : undefined) ?? 'static'
+  const entryPage = options.entryPage
+    ? normalizeLocalEntryPage(options.entryPage)
+    : project
+      ? normalizeLocalEntryPage(project.entryPage)
+      : (sameSite && tab.localEntryPage)
+          ? normalizeLocalEntryPage(tab.localEntryPage)
+          : (isHtmlPath(cleanPage) ? cleanPage : '/index.html')
+  const liveReload = options.liveReload ?? project?.liveReload ?? tab.liveReload ?? true
+  const url = formatVirtualLocalUrl(normalizedRoot, cleanPage, query, hash)
+  const title = basenameFsPath(cleanPage) || basenameFsPath(normalizedRoot.path) || normalizedRoot.mountId
+
+  const entry: BrowserTabHistoryEntry = {
+    kind: 'local',
+    url,
+    title,
+    localRoot: normalizedRoot,
+    localPage: cleanPage,
+    localEntryPage: entryPage,
+    localQuery: query,
+    localHash: hash,
+    localMode: mode
+  }
+  pushTabHistory(tab, entry)
+  tab.kind = 'local'
+  tab.url = url
+  tab.inputUrl = url
+  tab.title = title
+  tab.localRoot = normalizedRoot
+  tab.localPage = cleanPage
+  tab.localEntryPage = entryPage
+  tab.localQuery = query
+  tab.localHash = hash
+  tab.localMode = mode
+  tab.liveReload = liveReload
+  tab.suspended = false
+  tab.lazy = false
+  tab.pendingReload = false
+  tab.hasUserActivity = false
+  tab.isLoading = true
+  tab.lastActiveAt = Date.now()
+  tab.revision++
+  void browser.recordHistory({ url, title, kind: 'local' })
+  void browser.touchProjectLaunch(siteId)
+  browser.scheduleSessionSave()
+}
+
+async function handleAddressNavigate(raw: string): Promise<void> {
+  const tab = activeTab.value
+  if (!tab) return
+  closeOverlays()
+
+  const result = classifyAddressInput(raw, {
+    currentLocalRoot: tab.kind === 'local' ? tab.localRoot : undefined,
+    currentLocalPage: tab.kind === 'local' ? tab.localPage : undefined,
+    searchEngine: browser.settings.searchEngine,
+    customSearchUrl: browser.settings.customSearchUrl
+  })
+  if (result.kind === 'home') {
+    const entry: BrowserTabHistoryEntry = { kind: 'home', url: '', title: '' }
+    pushTabHistory(tab, entry)
+    applyHistoryEntry(tab, entry)
+    return
+  }
+  if (result.kind === 'intent') {
+    await dispatchIntent({ action: 'open', items: [{ kind: 'url', url: result.url }] })
+    return
+  }
+  if (result.kind === 'local') {
+    navigateTabToLocal(tab, result.rootRef, result.pagePath, result.query, result.hash)
+    return
+  }
+  if (result.kind === 'invalid') {
+    notify(t('apps.browser.unsupportedPreview'), { type: 'warning' })
+    return
+  }
+  if (result.kind === 'blocked-host-origin') {
+    navigateTabToWeb(tab, result.url)
+    return
+  }
+  navigateTabToWeb(tab, result.url)
+}
+
 function goBack(): void {
   const tab = activeTab.value
   if (!tab || !canGoBack.value) return
   tab.historyIndex--
-  const url = tab.historyUrls[tab.historyIndex]
-  if (url) {
-    tab.url = url
-    tab.inputUrl = url
-    tab.title = url
-    tab.isLoading = true
-  }
+  const entry = tab.history[tab.historyIndex]
+  if (entry) applyHistoryEntry(tab, entry)
 }
 
-/** 進む */
 function goForward(): void {
   const tab = activeTab.value
   if (!tab || !canGoForward.value) return
   tab.historyIndex++
-  const url = tab.historyUrls[tab.historyIndex]
-  if (url) {
-    tab.url = url
-    tab.inputUrl = url
-    tab.title = url
-    tab.isLoading = true
-  }
+  const entry = tab.history[tab.historyIndex]
+  if (entry) applyHistoryEntry(tab, entry)
 }
 
-/** リフレッシュ */
-function refresh(): void {
+function refreshTab(): void {
   const tab = activeTab.value
   if (!tab) return
-  if (tab.localFile) {
-    previewRevision.value++
-    return
-  }
+  if (tab.kind === 'home') return
+  tab.suspended = false
+  tab.lazy = false
+  tab.pendingReload = false
   tab.isLoading = true
-  const url = tab.url
-  tab.url = ''
-  nextTick(() => {
-    tab.url = url
-  })
+  tab.revision++
 }
 
-/** ホームに戻る */
 function goHome(): void {
   const tab = activeTab.value
   if (!tab) return
-  if (tab.localFile) addTab()
-  else applyNavigation(tab, homeUrl.value)
+  closeOverlays()
+  if (browser.settings.homeMode === 'custom' && browser.settings.homeUrl) {
+    navigateTabToWeb(tab, browser.settings.homeUrl)
+    return
+  }
+  const entry: BrowserTabHistoryEntry = { kind: 'home', url: '', title: '' }
+  pushTabHistory(tab, entry)
+  applyHistoryEntry(tab, entry)
 }
 
-/** iframe のロード完了ハンドラ */
-function onIframeLoad(tab: BrowserTab): void {
-  tab.isLoading = false
+async function copyCurrentUrl(explicitUrl?: string): Promise<void> {
+  const url = explicitUrl ?? activeTab.value?.url ?? ''
+  if (!url) return
+  try {
+    await navigator.clipboard?.writeText(url)
+    notify(t('apps.browser.urlCopied'), { type: 'info' })
+  } catch {
+    // クリップボード非対応時は無視
+  }
 }
 
-/** ブックマーク切り替え */
 async function toggleBookmark(): Promise<void> {
   const tab = activeTab.value
-  if (!tab || tab.localFile) return
-  const idx = bookmarks.value.findIndex(b => b.url === tab.url)
-  if (idx !== -1) {
-    bookmarks.value.splice(idx, 1)
+  if (!tab || tab.kind === 'home' || !tab.url) return
+  await browser.toggleBookmark({
+    url: tab.url,
+    title: tab.title || tab.url,
+    kind: tab.kind === 'local' ? 'local' : 'web'
+  })
+}
+
+async function openLocalFile(): Promise<void> {
+  const ref = await fileDialog.openFile({
+    title: t('apps.browser.homeOpenLocalFile'),
+    formats: [{ id: 'html', label: 'HTML', extensions: ['html', 'htm'] }]
+  })
+  if (!ref) return
+  const rootRef: FileRef = { mountId: ref.mountId, path: dirnameFsPath(ref.path) }
+  const pagePath = `/${basenameFsPath(ref.path)}`
+  openOrNavigateLocal(rootRef, pagePath)
+}
+
+async function openLocalDirectory(dirRef: FileRef, inNewTab = false): Promise<void> {
+  const normalizedDir: FileRef = { mountId: dirRef.mountId, path: normalizeFsPath(dirRef.path) }
+  const siteId = makeLocalSiteId(normalizedDir.mountId, normalizedDir.path)
+  if (browser.isSiteResetting(siteId)) {
+    notify(t('apps.browser.siteDataResetBlocked'), { type: 'warning' })
+    return
+  }
+
+  let entryPage = '/index.html'
+  const existingProject = browser.projects.find(p => p.siteId === siteId)
+  if (existingProject) {
+    entryPage = existingProject.entryPage
   } else {
-    bookmarks.value.push({ url: tab.url, title: tab.title })
-  }
-  await saveState(BOOKMARK_KEY, bookmarks.value)
-}
-
-/** ブックマークを開く */
-function openBookmark(bm: Bookmark): void {
-  const tab = activeTab.value
-  if (!tab) return
-  if (tab.localFile) insertTab(createTab(bm.url))
-  else applyNavigation(tab, bm.url)
-}
-
-/** ブックマークを削除する */
-async function removeBookmark(url: string): Promise<void> {
-  const idx = bookmarks.value.findIndex(b => b.url === url)
-  if (idx !== -1) {
-    bookmarks.value.splice(idx, 1)
-    await saveState(BOOKMARK_KEY, bookmarks.value)
-  }
-}
-
-/** ブックマークドロップダウン項目 */
-const bookmarkMenuItems = computed(() => {
-  if (bookmarks.value.length === 0) {
-    return [[{ label: t('apps.browser.noBookmarks'), disabled: true, icon: 'i-lucide-bookmark-x' }]]
-  }
-  return [bookmarks.value.map(bm => ({
-    label: bm.title.length > 36 ? bm.title.slice(0, 34) + '…' : bm.title,
-    icon: 'i-lucide-bookmark',
-    children: [
-      {
-        label: t('apps.browser.removeBookmark'),
-        icon: 'i-lucide-trash-2',
-        onSelect: () => removeBookmark(bm.url)
+    try {
+      const entries = await fs.listDirectory(normalizedDir)
+      const files = entries.filter(e => e.kind === 'file')
+      const indexFile = files.find(f => /^index\.html?$/i.test(f.name))
+      if (indexFile) {
+        entryPage = `/${indexFile.name}`
+      } else {
+        const htmlFiles = files.filter(f => /\.html?$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name))
+        if (htmlFiles.length === 1) {
+          entryPage = `/${htmlFiles[0]!.name}`
+        } else if (htmlFiles.length > 1) {
+          const picked = await dialog.choose({
+            title: t('apps.browser.pickStartPageTitle'),
+            description: t('apps.browser.pickStartPageDesc'),
+            choices: htmlFiles.map(f => ({
+              id: `/${f.name}`,
+              label: f.name
+            }))
+          })
+          if (!picked) return
+          entryPage = picked
+        } else {
+          notify(t('apps.browser.noHtmlInFolder'), { type: 'warning' })
+        }
       }
-    ],
-    onSelect: () => openBookmark(bm)
-  }))]
-})
-
-/** 設定画面を開く */
-function openSettings(): void {
-  editingHomeUrl.value = homeUrl.value
-  showSettings.value = true
-}
-
-/** 設定を保存して閉じる */
-async function saveSettings(): Promise<void> {
-  const trimmed = editingHomeUrl.value.trim()
-  if (trimmed) {
-    let url = trimmed
-    if (!/^https?:\/\//i.test(url)) url = 'https://' + url
-    homeUrl.value = url
-    editingHomeUrl.value = url
-  }
-  const settings: BrowserSettings = { homeUrl: homeUrl.value }
-  await saveState(SETTINGS_KEY, settings)
-  showSettings.value = false
-}
-
-onMounted(async () => {
-  const [savedBookmarks, savedSettings] = await Promise.all([
-    loadState<Bookmark[]>(BOOKMARK_KEY),
-    loadState<BrowserSettings>(SETTINGS_KEY)
-  ]).catch(() => [null, null] as const)
-  if (savedBookmarks) bookmarks.value = savedBookmarks
-  if (savedSettings?.homeUrl) {
-    homeUrl.value = savedSettings.homeUrl
-    // 初期タブのホームも更新
-    const first = tabs.value[0]
-    if (first && !first.localFile && first.url === DEFAULT_HOME) {
-      first.url = homeUrl.value
-      first.inputUrl = homeUrl.value
-      first.title = homeUrl.value
-      first.historyUrls = [homeUrl.value]
+    } catch {
+      // 権限未許可等で一覧できない場合はそのまま /index.html を開き、フレーム側で再許可 UI を出す
     }
   }
+
+  if (inNewTab) {
+    const project = browser.projects.find(p => p.siteId === siteId)
+    const tab = createLocalTab({
+      rootRef: normalizedDir,
+      pagePath: entryPage,
+      entryPage,
+      mode: project?.mode ?? 'static',
+      liveReload: project?.liveReload ?? true
+    })
+    insertTab(tab)
+    void browser.recordHistory({ url: tab.url, title: tab.title, kind: 'local' })
+    void browser.touchProjectLaunch(siteId)
+  } else {
+    openOrNavigateLocal(normalizedDir, entryPage, undefined, undefined, entryPage)
+  }
+}
+
+async function openLocalFolder(): Promise<void> {
+  const dir = await fileDialog.openDirectory({
+    title: t('apps.browser.homeOpenLocalFolder')
+  })
+  if (!dir) return
+  await openLocalDirectory(dir)
+}
+
+function openOrNavigateLocal(
+  rootRef: FileRef,
+  pagePath: string,
+  mode?: VirtualSiteMode,
+  liveReload?: boolean,
+  entryPage?: string
+): void {
+  closeOverlays()
+  const tab = activeTab.value
+  if (tab && tab.kind === 'home') {
+    navigateTabToLocal(tab, rootRef, pagePath, '', '', { mode, liveReload, entryPage })
+    return
+  }
+  const siteId = makeLocalSiteId(rootRef.mountId, rootRef.path)
+  if (browser.isSiteResetting(siteId)) {
+    notify(t('apps.browser.siteDataResetBlocked'), { type: 'warning' })
+    return
+  }
+  const project = browser.projects.find(p => p.siteId === siteId)
+  const resolvedEntry = entryPage
+    ? normalizeLocalEntryPage(entryPage)
+    : project
+      ? normalizeLocalEntryPage(project.entryPage)
+      : (isHtmlPath(pagePath) ? pagePath : '/index.html')
+  const created = createLocalTab({
+    rootRef,
+    pagePath,
+    entryPage: resolvedEntry,
+    mode: mode ?? project?.mode ?? 'static',
+    liveReload: liveReload ?? project?.liveReload ?? true
+  })
+  insertTab(created)
+  void browser.recordHistory({ url: created.url, title: created.title, kind: 'local' })
+  void browser.touchProjectLaunch(siteId)
+}
+
+function openProject(project: LocalProject): void {
+  openOrNavigateLocal(project.rootRef, project.entryPage, project.mode, project.liveReload, project.entryPage)
+}
+
+async function handleChangeLocalRoot(): Promise<void> {
+  const tab = activeTab.value
+  if (!tab || tab.kind !== 'local' || !tab.localRoot) return
+  const picked = await fileDialog.openDirectory({
+    title: t('apps.browser.changeRootFolder'),
+    initialDirectory: tab.localRoot
+  })
+  if (!picked) return
+  const normalizedPicked: FileRef = { mountId: picked.mountId, path: normalizeFsPath(picked.path) }
+  // 現在のページが新しいルート配下に収まる場合は相対パスを維持、そうでなければ /index.html
+  let nextPage = '/index.html'
+  if (normalizedPicked.mountId === tab.localRoot.mountId && tab.localPage) {
+    const currentAbs = normalizeFsPath(`${tab.localRoot.path === '/' ? '' : tab.localRoot.path}${tab.localPage}`)
+    if (isPathWithinRoot(normalizedPicked.path, currentAbs)) {
+      const rel = normalizedPicked.path === '/' ? currentAbs : currentAbs.slice(normalizedPicked.path.length)
+      if (rel && rel.startsWith('/')) nextPage = rel
+    }
+  }
+  navigateTabToLocal(tab, normalizedPicked, nextPage)
+}
+
+function handleChangeLocalMode(mode: VirtualSiteMode): void {
+  const tab = activeTab.value
+  if (!tab || tab.kind !== 'local') return
+  tab.localMode = mode
+  const cur = tab.history[tab.historyIndex]
+  if (cur) cur.localMode = mode
+  tab.revision++
+  browser.scheduleSessionSave()
+}
+
+function handleToggleLiveReload(enabled: boolean): void {
+  const tab = activeTab.value
+  if (!tab || tab.kind !== 'local') return
+  tab.liveReload = enabled
+  if (!enabled) tab.pendingReload = false
+  browser.scheduleSessionSave()
+}
+
+function onLocalTitle(tab: BrowserTab, title: string): void {
+  if (!title) return
+  tab.title = title
+  const cur = tab.history[tab.historyIndex]
+  if (cur) cur.title = title
+  browser.scheduleSessionSave()
+}
+
+function onLocalNavigate(tab: BrowserTab, payload: { path: string, query: string, hash: string }): void {
+  if (!tab.localRoot) return
+  navigateTabToLocal(tab, tab.localRoot, payload.path, payload.query, payload.hash)
+}
+
+function onLocalHistoryChange(tab: BrowserTab, payload: { mode: 'push' | 'replace', path: string, query: string, hash: string }): void {
+  if (!tab.localRoot) return
+  const cleanPage = payload.path.startsWith('/') ? payload.path : `/${payload.path}`
+  const url = formatVirtualLocalUrl(tab.localRoot, cleanPage, payload.query, payload.hash)
+  const entryPage = resolveTabEntryPage(tab)
+  const entry: BrowserTabHistoryEntry = {
+    kind: 'local',
+    url,
+    title: tab.title,
+    localRoot: { ...tab.localRoot },
+    localPage: cleanPage,
+    localEntryPage: entryPage,
+    localQuery: payload.query,
+    localHash: payload.hash,
+    localMode: tab.localMode
+  }
+  if (payload.mode === 'replace') {
+    tab.history[tab.historyIndex] = entry
+  } else {
+    pushTabHistory(tab, entry)
+  }
+  tab.url = url
+  tab.inputUrl = url
+  tab.localPage = cleanPage
+  tab.localEntryPage = entryPage
+  tab.localQuery = payload.query
+  tab.localHash = payload.hash
+  void browser.recordHistory({ url, title: tab.title, kind: 'local' })
+  browser.scheduleSessionSave()
+}
+
+function onLocalNavigateExternal(url: string): void {
+  insertTab(createWebTab(url))
+  void browser.recordHistory({ url, title: url, kind: 'web' })
+}
+
+async function downloadCurrentResource(): Promise<void> {
+  const tab = activeTab.value
+  if (!tab || tab.kind === 'home' || !tab.url) return
+  showDownloads.value = true
+  showSettings.value = false
+  showSiteInfo.value = false
+  await browser.startDownload({ url: tab.url })
+}
+
+function openWebAppDialogForCurrent(): void {
+  if (!activeTab.value || activeTab.value.kind === 'home') return
+  closeOverlays()
+  editingWebApp.value = null
+  showWebAppDialog.value = true
+}
+
+function openWebAppDialogForRecord(record: WebAppRecord): void {
+  closeOverlays()
+  editingWebApp.value = record
+  showWebAppDialog.value = true
+}
+
+function toggleOverlay(which: 'siteInfo' | 'downloads' | 'settings'): void {
+  const nextSiteInfo = which === 'siteInfo' ? !showSiteInfo.value : false
+  const nextDownloads = which === 'downloads' ? !showDownloads.value : false
+  const nextSettings = which === 'settings' ? !showSettings.value : false
+  showSiteInfo.value = nextSiteInfo
+  showDownloads.value = nextDownloads
+  showSettings.value = nextSettings
+  showWebAppDialog.value = false
+  editingWebApp.value = null
+}
+
+// ウィンドウ復帰またはアクティブタブ切替時に保留中のライブリロード／遅延タブを反映
+watch([isWindowVisible, activeTabId], ([visible, currentId]) => {
+  if (!visible || !currentId) return
+  const tab = tabs.value.find(item => item.id === currentId)
+  if (!tab) return
+  if (tab.lazy || tab.suspended) {
+    browser.unsuspendTab(windowId, tab.id)
+  } else if (tab.pendingReload) {
+    tab.pendingReload = false
+    tab.revision++
+  }
 })
-useAppIntent(windowId, ({ action, items }, signal) => {
+
+// キーボードショートカット（フォーカス中ウィンドウのみ）
+function onKeyDown(e: KeyboardEvent): void {
+  if (desktop.focusedWindowId !== windowId) return
+  const mod = e.metaKey || e.ctrlKey
+  if (mod && !e.shiftKey && e.key.toLowerCase() === 't') {
+    e.preventDefault()
+    addTab()
+  } else if (mod && e.shiftKey && e.key.toLowerCase() === 't') {
+    e.preventDefault()
+    reopenClosedTab()
+  } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'w') {
+    if (activeTab.value) {
+      e.preventDefault()
+      closeTab(activeTab.value.id)
+    }
+  } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'l') {
+    e.preventDefault()
+    addressBarRef.value?.focusAddress?.()
+  } else if ((mod && !e.shiftKey && e.key.toLowerCase() === 'r') || e.key === 'F5') {
+    e.preventDefault()
+    refreshTab()
+  } else if (e.key === 'F12' || (mod && e.shiftKey && e.key.toLowerCase() === 'i')) {
+    e.preventDefault()
+    showDevTools.value = !showDevTools.value
+  } else if (e.altKey && e.key === 'ArrowLeft') {
+    e.preventDefault()
+    goBack()
+  } else if (e.altKey && e.key === 'ArrowRight') {
+    e.preventDefault()
+    goForward()
+  }
+}
+
+// 終了ガード（最後のウィンドウでの進行中ダウンロード、またはアクティブ編集セッションを保護）
+useWindowCloseGuard(windowId, async () => {
+  const isLastBrowserWindow = browser.getBrowserWindowIds().length <= 1
+  if (isLastBrowserWindow && browser.hasActiveDownloads()) {
+    const ok = await dialog.confirm({
+      title: t('apps.browser.closeGuardDownloadsTitle'),
+      description: t('apps.browser.closeGuardDownloadsDesc'),
+      destructive: true
+    })
+    if (!ok) return false
+  }
+  const hasActiveLocalInput = tabs.value.some(tab => tab.kind === 'local' && tab.hasUserActivity && !tab.suspended)
+  if (hasActiveLocalInput) {
+    const ok = await dialog.confirm({
+      title: t('apps.browser.closeGuardActivityTitle'),
+      description: t('apps.browser.closeGuardActivityDesc'),
+      destructive: true
+    })
+    if (!ok) return false
+  }
+  return true
+})
+
+let intentReceived = false
+
+useAppIntent(windowId, async ({ action, items }, signal) => {
+  intentReceived = true
+  closeOverlays()
+  await browser.initialize()
   for (const item of items) {
     signal.throwIfAborted()
     if (item.kind === 'url') {
+      const parsedLocal = parseVirtualLocalUrl(item.url)
+      if (parsedLocal) {
+        const sid = makeLocalSiteId(parsedLocal.rootRef.mountId, parsedLocal.rootRef.path)
+        if (browser.isSiteResetting(sid)) {
+          notify(t('apps.browser.siteDataResetBlocked'), { type: 'warning' })
+          continue
+        }
+        const project = browser.projects.find(p => p.siteId === sid)
+        const tab = createLocalTab({
+          rootRef: parsedLocal.rootRef,
+          pagePath: parsedLocal.pagePath,
+          query: parsedLocal.query,
+          hash: parsedLocal.hash,
+          mode: project?.mode ?? 'static',
+          liveReload: project?.liveReload ?? true
+        })
+        insertTab(tab)
+        void browser.recordHistory({ url: tab.url, title: tab.title, kind: 'local' })
+        continue
+      }
       try {
         const url = new URL(item.url)
         if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Unsupported URL')
-        insertTab(createTab(url.href))
+        const tab = createWebTab(url.href)
+        insertTab(tab)
+        void browser.recordHistory({ url: url.href, title: tab.title, kind: 'web' })
       } catch {
         notify(t('apps.browser.unsupportedPreview'), { type: 'warning' })
       }
-    }
-    if (item.kind === 'file') {
+    } else if (item.kind === 'file') {
       const match = resolveCandidates(action, item).some(candidate => candidate.app.id === 'browser' && candidate.specificity > 0)
       if (!match) {
         notify(t('apps.browser.unsupportedPreview'), { type: 'warning' })
         continue
       }
-      const title = basenameFsPath(item.ref.path)
-      const tab = createTab('')
-      tab.localFile = item.ref
-      tab.title = title
-      tab.inputUrl = `${item.ref.mountId}:${item.ref.path}`
+      const rootRef: FileRef = { mountId: item.ref.mountId, path: dirnameFsPath(item.ref.path) }
+      const pagePath = `/${basenameFsPath(item.ref.path)}`
+      const sid = makeLocalSiteId(rootRef.mountId, rootRef.path)
+      if (browser.isSiteResetting(sid)) {
+        notify(t('apps.browser.siteDataResetBlocked'), { type: 'warning' })
+        continue
+      }
+      const project = browser.projects.find(p => p.siteId === sid)
+      const tab = createLocalTab({
+        rootRef,
+        pagePath,
+        mode: project?.mode ?? 'static',
+        liveReload: project?.liveReload ?? true
+      })
       insertTab(tab)
+      void browser.recordHistory({ url: tab.url, title: tab.title, kind: 'local' })
+      void browser.touchProjectLaunch(sid)
+    } else if (item.kind === 'directory') {
+      await openLocalDirectory(item.ref, true)
     }
   }
-  if (!tabs.value.length) insertTab(createTab(homeUrl.value))
-  showSettings.value = false
+  if (bucket.value.tabs.length === 0) {
+    const home = createHomeTab()
+    bucket.value.tabs.push(home)
+    activeTabId.value = home.id
+  }
+})
+
+onMounted(async () => {
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onKeyDown)
+  }
+  await browser.initialize()
+  // 初回通常起動時のみセッション復元を適用（Intent 起動・分離ウィンドウ・明示引数起動は上書きしない）
+  if (
+    !hasPreexistingBucket
+    && !openedWithExplicitArgs
+    && !intentReceived
+    && bucket.value.tabs.length === 1
+    && bucket.value.tabs[0]?.kind === 'home'
+  ) {
+    const restored = browser.restorePreviousSessionForWindow(windowId)
+    if (restored && restored.length > 0) {
+      bucket.value.tabs = restored
+      const restoredActive = restored.find(tab => !tab.lazy) ?? restored[0]!
+      activeTabId.value = restoredActive.id
+    } else if (browser.settings.homeMode === 'custom' && browser.settings.homeUrl) {
+      navigateTabToWeb(bucket.value.tabs[0], browser.settings.homeUrl)
+    }
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onKeyDown)
+  }
+  browser.unregisterWindowBucket(windowId)
 })
 </script>
 
 <template>
   <div class="browser-app">
-    <!-- タブバー -->
-    <div class="tab-bar">
-      <div class="tabs-scroll">
-        <button
+    <BrowserTabBar
+      :window-id="windowId"
+      :tabs="tabs"
+      :active-tab-id="activeTabId"
+      @select="selectTab"
+      @add="addTab"
+      @close="closeTab"
+      @reopen-closed="reopenClosedTab"
+    />
+
+    <BrowserAddressBar
+      v-if="activeTab"
+      ref="addressBarRef"
+      :tab="activeTab"
+      :can-go-back="canGoBack"
+      :can-go-forward="canGoForward"
+      :is-bookmarked="isBookmarked"
+      :show-dev-tools="showDevTools"
+      :show-settings="showSettings"
+      :show-site-info="showSiteInfo"
+      :show-downloads="showDownloads"
+      :active-downloads-count="activeDownloadsCount"
+      :is-registered-web-app="isRegisteredWebApp"
+      @back="goBack"
+      @forward="goForward"
+      @refresh="refreshTab"
+      @home="goHome"
+      @navigate="handleAddressNavigate"
+      @copy-url="copyCurrentUrl()"
+      @toggle-bookmark="toggleBookmark"
+      @toggle-site-info="toggleOverlay('siteInfo')"
+      @toggle-dev-tools="showDevTools = !showDevTools"
+      @toggle-downloads="toggleOverlay('downloads')"
+      @toggle-settings="toggleOverlay('settings')"
+      @open-web-app-dialog="openWebAppDialogForCurrent"
+      @open-local-file="openLocalFile"
+      @open-local-folder="openLocalFolder"
+      @download-current="downloadCurrentResource"
+    />
+
+    <div class="workspace-area">
+      <!-- ページ表示エリア（非アクティブタブも v-show で状態保持、lazy / suspended はリソース解放） -->
+      <div class="viewport-area">
+        <template
           v-for="tab in tabs"
           :key="tab.id"
-          type="button"
-          :class="['tab-btn', { 'tab-btn-active': tab.id === activeTabId }]"
-          @click="activeTabId = tab.id"
         >
-          <UIcon
-            v-if="tab.isLoading"
-            name="i-lucide-loader-circle"
-            class="tab-loading-icon"
-          />
-          <span class="tab-title">{{ tab.title }}</span>
-          <button
-            v-if="tabs.length > 1 || tab.localFile"
-            type="button"
-            class="tab-close"
-            :aria-label="$t('apps.browser.closeTab')"
-            @click.stop="closeTab(tab.id)"
+          <div
+            v-show="tab.id === activeTabId"
+            class="tab-pane"
           >
-            <UIcon name="i-lucide-x" />
-          </button>
-        </button>
-      </div>
-      <UButton
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        icon="i-lucide-plus"
-        :aria-label="$t('apps.browser.newTab')"
-        class="new-tab-btn"
-        @click="addTab"
-      />
-    </div>
-
-    <!-- ツールバー -->
-    <div
-      v-if="activeTab"
-      class="toolbar"
-    >
-      <!-- ナビゲーションボタン -->
-      <div class="nav-btns">
-        <UTooltip :text="$t('apps.browser.back')">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-arrow-left"
-            :disabled="!canGoBack"
-            @click="goBack"
-          />
-        </UTooltip>
-        <UTooltip :text="$t('apps.browser.forward')">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-arrow-right"
-            :disabled="!canGoForward"
-            @click="goForward"
-          />
-        </UTooltip>
-        <UTooltip :text="$t('apps.browser.refresh')">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :icon="activeTab.isLoading && !activeTab.localFile ? 'i-lucide-x' : 'i-lucide-refresh-cw'"
-            @click="activeTab.isLoading && !activeTab.localFile ? (activeTab.isLoading = false) : refresh()"
-          />
-        </UTooltip>
-        <UTooltip :text="$t('apps.browser.home')">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-house"
-            @click="goHome"
-          />
-        </UTooltip>
-      </div>
-
-      <!-- アドレスバー -->
-      <div class="address-bar">
-        <UIcon
-          :name="isSecure ? 'i-lucide-lock' : 'i-lucide-lock-open'"
-          :class="['security-icon', isSecure ? 'security-icon-secure' : 'security-icon-insecure']"
-        />
-        <UInput
-          v-model="activeTab.inputUrl"
-          :readonly="Boolean(activeTab.localFile)"
-          size="sm"
-          :placeholder="$t('apps.browser.addressBar')"
-          class="address-input"
-          @keydown.enter.prevent="navigate"
-          @focus="($event.target as HTMLInputElement).select()"
-        />
-      </div>
-
-      <!-- ブックマーク・設定操作 -->
-      <div class="toolbar-actions">
-        <UTooltip :text="isBookmarked ? $t('apps.browser.removeBookmark') : $t('apps.browser.addBookmark')">
-          <UButton
-            size="xs"
-            :variant="isBookmarked ? 'soft' : 'ghost'"
-            :color="isBookmarked ? 'warning' : 'neutral'"
-            :icon="isBookmarked ? 'i-lucide-bookmark-check' : 'i-lucide-bookmark'"
-            :disabled="Boolean(activeTab.localFile)"
-            @click="toggleBookmark"
-          />
-        </UTooltip>
-        <UDropdownMenu :items="bookmarkMenuItems">
-          <UTooltip :text="$t('apps.browser.bookmarks')">
-            <UButton
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-chevron-down"
+            <BrowserHome
+              v-if="tab.kind === 'home'"
+              @navigate="handleAddressNavigate"
+              @open-local-file="openLocalFile"
+              @open-local-folder="openLocalFolder"
+              @open-project="openProject"
             />
-          </UTooltip>
-        </UDropdownMenu>
-        <USeparator
-          orientation="vertical"
-          class="toolbar-sep"
-        />
-        <UTooltip :text="$t('apps.browser.settingsTitle')">
-          <UButton
-            size="xs"
-            :variant="showSettings ? 'soft' : 'ghost'"
-            :color="showSettings ? 'primary' : 'neutral'"
-            icon="i-lucide-settings"
-            @click="showSettings ? (showSettings = false) : openSettings()"
-          />
-        </UTooltip>
-      </div>
-    </div>
-
-    <!-- 設定パネル（スライドオーバー） -->
-    <Transition name="settings-slide">
-      <div
-        v-if="showSettings"
-        class="settings-panel"
-      >
-        <div class="settings-header">
-          <UIcon
-            name="i-lucide-settings"
-            class="settings-header-icon"
-          />
-          <h2 class="settings-title">
-            {{ $t('apps.browser.settingsTitle') }}
-          </h2>
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-x"
-            @click="showSettings = false"
-          />
-        </div>
-
-        <div class="settings-body">
-          <!-- ホームページ設定 -->
-          <div class="settings-section">
-            <label class="settings-label">{{ $t('apps.browser.settingsHomepage') }}</label>
-            <div class="settings-homepage-row">
-              <UInput
-                v-model="editingHomeUrl"
-                size="sm"
-                icon="i-lucide-house"
-                placeholder="https://example.com"
-                class="settings-homepage-input"
-                @keydown.enter.prevent="saveSettings"
-              />
-              <UButton
-                size="sm"
-                color="primary"
-                variant="solid"
-                :label="$t('apps.browser.settingsSave')"
-                @click="saveSettings"
-              />
-            </div>
+            <BrowserLocalFrame
+              v-else-if="tab.kind === 'local' && tab.localRoot"
+              :window-id="windowId"
+              :tab-id="tab.id"
+              :root-ref="tab.localRoot"
+              :page-path="tab.localPage || '/index.html'"
+              :entry-page="resolveTabEntryPage(tab)"
+              :query="tab.localQuery"
+              :hash="tab.localHash"
+              :mode="tab.localMode || 'static'"
+              :revision="tab.revision"
+              :visible="isWindowVisible && tab.id === activeTabId"
+              :suspended="tab.suspended"
+              :lazy="tab.lazy"
+              :device-width="tab.id === activeTabId && showDevTools ? deviceWidth : null"
+              :device-height="tab.id === activeTabId && showDevTools ? deviceHeight : null"
+              @title="onLocalTitle(tab, $event)"
+              @navigate-local="onLocalNavigate(tab, $event)"
+              @navigate-external="onLocalNavigateExternal"
+              @history-change="onLocalHistoryChange(tab, $event)"
+              @loading-change="tab.isLoading = $event"
+              @activity="tab.hasUserActivity = $event"
+              @resume="browser.unsuspendTab(windowId, tab.id)"
+            />
+            <BrowserExternalFrame
+              v-else-if="tab.kind === 'web'"
+              :url="tab.url"
+              :title="tab.title"
+              :revision="tab.revision"
+              :suspended="tab.suspended"
+              :lazy="tab.lazy"
+              @loaded="tab.isLoading = false"
+              @retry="refreshTab"
+              @copy-url="copyCurrentUrl"
+              @resume="browser.unsuspendTab(windowId, tab.id)"
+            />
           </div>
+        </template>
 
-          <!-- サンドボックス注意事項 -->
-          <UAlert
-            color="warning"
-            variant="soft"
-            icon="i-lucide-triangle-alert"
-            :description="$t('apps.browser.settingsSandboxInfo')"
-            class="settings-alert"
+        <!-- オーバーレイパネル（サイト情報 / ダウンロード / 設定 / Web アプリ登録） -->
+        <div
+          v-if="showSiteInfo && activeTab && activeTab.kind !== 'home'"
+          class="overlay-drawer overlay-left"
+        >
+          <BrowserSiteInfoPopover
+            :window-id="windowId"
+            :tab="activeTab"
+            @close="showSiteInfo = false"
+            @change-root="handleChangeLocalRoot"
+            @change-mode="handleChangeLocalMode"
+            @toggle-live-reload="handleToggleLiveReload"
+          />
+        </div>
+
+        <div
+          v-if="showDownloads"
+          class="overlay-drawer overlay-right"
+        >
+          <BrowserDownloads
+            :window-id="windowId"
+            @close="showDownloads = false"
+          />
+        </div>
+
+        <div
+          v-if="showSettings"
+          class="overlay-drawer overlay-right overlay-wide"
+        >
+          <BrowserSettingsPanel
+            :window-id="windowId"
+            @close="showSettings = false"
+            @open-url="handleAddressNavigate"
+            @open-project="openProject"
+            @edit-web-app="openWebAppDialogForRecord"
+          />
+        </div>
+
+        <div
+          v-if="showWebAppDialog"
+          class="overlay-modal-backdrop"
+          @click.self="showWebAppDialog = false"
+        >
+          <BrowserWebAppDialog
+            :tab="editingWebApp ? undefined : activeTab"
+            :editing-record="editingWebApp"
+            @close="showWebAppDialog = false; editingWebApp = null"
+            @saved="showWebAppDialog = false; editingWebApp = null"
           />
         </div>
       </div>
-    </Transition>
 
-    <!-- iframe エリア -->
-    <div class="frame-area">
-      <UAlert
-        v-if="activeTab?.localFile && !showSettings && previewError"
-        color="error"
-        variant="soft"
-        :description="t('apps.browser.previewFailed')"
+      <!-- DevTools（デスクトップでは下部リサイズドック、狭いウィンドウでは全面パネル） -->
+      <BrowserDevTools
+        v-if="showDevTools && activeTab"
+        :window-id="windowId"
+        :tab="activeTab"
+        :device-width="deviceWidth"
+        :device-height="deviceHeight"
+        class="devtools-dock"
+        @close="showDevTools = false"
+        @update:device-width="deviceWidth = $event"
+        @update:device-height="deviceHeight = $event"
       />
-      <template
-        v-for="tab in tabs"
-        :key="tab.id"
-      >
-        <IsolatedHtmlPreview
-          v-if="tab.localFile && tab.id === activeTabId && !showSettings && previewDocument !== undefined"
-          :html="previewDocument"
-          :revision="previewRevision"
-          class="browser-frame"
-          allow-scripts
-          :title="t('apps.browser.localPreview', { name: tab.title })"
-        />
-        <iframe
-          v-else-if="!tab.localFile"
-          v-show="tab.id === activeTabId && !showSettings"
-          :src="tab.url"
-          class="browser-frame"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
-          :title="tab.title"
-          @load="onIframeLoad(tab)"
-        />
-      </template>
     </div>
   </div>
 </template>
 
 <style lang="scss" scoped>
 .browser-app {
+  container-type: inline-size;
+  container-name: browser;
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
+  background: var(--ui-bg);
 }
 
-// ---- タブバー ----
-.tab-bar {
+.workspace-area {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  background: var(--ui-bg);
-  border-bottom: 1px solid var(--ui-border);
-  flex-shrink: 0;
-  min-height: 2rem;
+  flex-direction: column;
   overflow: hidden;
 }
 
-.tabs-scroll {
-  display: flex;
+.viewport-area {
+  position: relative;
   flex: 1 1 0%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  min-width: 0;
-  scrollbar-width: none;
-  &::-webkit-scrollbar { display: none; }
+  min-height: 0;
+  overflow: hidden;
 }
 
-.tab-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.25rem 0.625rem;
-  border: none;
-  border-right: 1px solid var(--ui-border);
-  background: transparent;
-  color: var(--ui-text-muted);
-  cursor: pointer;
-  font-size: 0.75rem;
-  white-space: nowrap;
-  min-width: 6rem;
-  max-width: 11rem;
-  flex-shrink: 0;
-  transition: background 0.12s;
+.tab-pane {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
 
-  &:hover { background: var(--ui-bg-elevated); }
-  &.tab-btn-active {
-    background: var(--ui-bg-elevated);
-    color: var(--ui-text);
-    border-bottom-color: var(--ui-bg-elevated);
+.overlay-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 25;
+  width: min(360px, 100%);
+  background: var(--ui-bg-elevated);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  &.overlay-left {
+    left: 0;
+    border-right: 1px solid var(--ui-border);
+  }
+
+  &.overlay-right {
+    right: 0;
+    border-left: 1px solid var(--ui-border);
+  }
+
+  &.overlay-wide {
+    width: min(460px, 100%);
   }
 }
 
-.tab-loading-icon {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.tab-title {
-  flex: 1 1 0%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
-}
-
-.tab-close {
-  flex-shrink: 0;
+.overlay-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 1rem;
-  height: 1rem;
-  border: none;
-  background: transparent;
-  border-radius: 0.25rem;
-  cursor: pointer;
-  color: inherit;
-  opacity: 0.6;
-  font-size: 0.625rem;
-  padding: 0;
-
-  &:hover { opacity: 1; background: var(--ui-bg-accented); }
+  padding: 0.75rem;
 }
 
-.new-tab-btn {
+.devtools-dock {
   flex-shrink: 0;
-  margin: 0 0.25rem;
 }
 
-// ---- ツールバー ----
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.3125rem 0.5rem;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg-elevated);
-  flex-shrink: 0;
-
-  @container (max-width: 480px) {
-    gap: 0.125rem;
-    padding: 0.25rem 0.375rem;
+@container browser (max-width: 520px) {
+  .overlay-drawer {
+    inset: 0;
+    width: 100% !important;
+    border-left: none !important;
+    border-right: none !important;
   }
-}
 
-.nav-btns {
-  display: flex;
-  gap: 0.125rem;
-  flex-shrink: 0;
-
-  // 極小ウィンドウではホームボタンを非表示
-  @container (max-width: 360px) {
-    :last-child { display: none; }
+  .devtools-dock {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    height: 100% !important;
   }
-}
-
-.address-bar {
-  display: flex;
-  align-items: center;
-  flex: 1 1 0%;
-  min-width: 0;
-  gap: 0.375rem;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-border);
-  border-radius: calc(var(--ui-radius) * 1.5);
-  padding: 0 0.5rem;
-
-  .address-input {
-    flex: 1 1 0%;
-    :deep(input) {
-      border: none !important;
-      background: transparent !important;
-      box-shadow: none !important;
-      padding-inline: 0;
-      font-size: 0.8125rem;
-    }
-  }
-}
-
-.security-icon {
-  flex-shrink: 0;
-  font-size: 0.75rem;
-  &.security-icon-secure { color: var(--color-green-500); }
-  &.security-icon-insecure { color: var(--ui-text-muted); }
-}
-
-.toolbar-actions {
-  display: flex;
-  gap: 0;
-  flex-shrink: 0;
-  align-items: center;
-}
-
-.toolbar-sep {
-  margin-inline: 0.125rem;
-  height: 1.25rem;
-}
-
-// ---- 設定パネル ----
-.settings-panel {
-  position: absolute;
-  top: calc(2rem + 2.25rem); // タブバー + ツールバー分
-  right: 0;
-  width: min(320px, 100%);
-  background: var(--ui-bg-elevated);
-  border-left: 1px solid var(--ui-border);
-  border-bottom: 1px solid var(--ui-border);
-  border-radius: 0 0 0 0.75rem;
-  box-shadow: -4px 8px 24px rgba(0, 0, 0, 0.2);
-  z-index: 10;
-  overflow: hidden;
-
-  @container (max-width: 400px) {
-    width: 100%;
-    border-radius: 0;
-    border-left: none;
-  }
-}
-
-.settings-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 0.875rem;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-bg);
-}
-
-.settings-header-icon {
-  font-size: 1rem;
-  color: var(--ui-primary);
-  flex-shrink: 0;
-}
-
-.settings-title {
-  flex: 1 1 0%;
-  font-size: 0.9375rem;
-  font-weight: 600;
-  margin: 0;
-}
-
-.settings-body {
-  padding: 0.875rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.settings-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.375rem;
-}
-
-.settings-label {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--ui-text-muted);
-}
-
-.settings-homepage-row {
-  display: flex;
-  gap: 0.375rem;
-  align-items: center;
-
-  .settings-homepage-input {
-    flex: 1 1 0%;
-    min-width: 0;
-  }
-}
-
-.settings-alert {
-  font-size: 0.8125rem;
-}
-
-// ---- フレーム ----
-.frame-area {
-  flex: 1 1 0%;
-  min-height: 0;
-  position: relative;
-}
-
-.browser-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: none;
-  background: #fff;
-  display: block;
-}
-
-// ---- Transitions ----
-.settings-slide-enter-active,
-.settings-slide-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-.settings-slide-enter-from,
-.settings-slide-leave-to {
-  opacity: 0;
-  transform: translateY(-0.5rem);
 }
 </style>

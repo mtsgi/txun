@@ -588,5 +588,131 @@
       "stats": "実行中と待機中の件数",
       "clear": "ジョブを無効化し共通領域を削除"
     }
+  },
+  "window-manager.AppPermissionSummary": {
+    "summary": "設定画面に表示するアプリまたはサイト権限の 4 状態サマリー項目。",
+    "members": {
+      "key": "権限を一意に識別するキー。",
+      "label": "日英表示ラベル。",
+      "status": "allowed・blocked・unavailable・host-required のいずれか。",
+      "detail": "補足説明（日英）。"
+    }
+  },
+  "window-manager.AppExtraStorageScope": {
+    "summary": "未登録ローカルサイトや登録解除後に保持されたサイトデータなど、アプリ配下の独立ストレージ領域。",
+    "members": {
+      "id": "領域の識別子。",
+      "storageKey": "重複計上防止および排他制御に使う正規化ストレージキー。",
+      "label": "一覧に表示する名称。",
+      "bytes": "論理使用量（バイト）。",
+      "clear": "排他ロックと終了ガード付きで領域を消去するハンドラ。"
+    }
+  },
+  "window-manager.AppStorageDescriptor": {
+    "summary": "動的アプリや共有ストレージを持つアプリが Settings の「アプリ」管理画面へ公開する契約。",
+    "members": {
+      "storageKey": "重複計上防止および削除排他ゲートに用いる正規化キー。",
+      "shared": "他アプリとストレージ領域を共有しているかどうか。",
+      "sharedDescription": "共有関係やブラウザ制約の案内文（日英）。",
+      "clearWarning": "データ削除確認ダイアログに表示する警告文（日英）。",
+      "measureData": "データ領域の論理サイズ（バイト）を計測する関数。",
+      "measureCache": "キャッシュ領域の論理サイズ（バイト）を計測する関数。",
+      "clearData": "終了ガードおよびタブ間排他込みでデータを削除する関数。",
+      "clearCache": "キャッシュ領域のみを削除する関数。",
+      "permissions": "現在の権限サマリー一覧を返す関数。",
+      "unregister": "動的アプリの登録を解除する関数（データ削除有無を選択可能）。",
+      "canClearData": "データ削除操作を許可するかどうか。",
+      "canDeleteDataOnUnregister": "登録解除時に共有データ削除の選択肢を提示するかどうか。",
+      "targetLabel": "対象サイトや開始 URL を示す補助ラベル。",
+      "extraScopes": "追加の独立ストレージ領域一覧を返す関数。"
+    }
+  },
+  "devices-storage.StorageStopHook": {
+    "summary": "共有ストレージスコープの削除開始時に、関連する実行セッションを安全に停止するためのフック関数型。"
+  },
+  "devices-storage.registerStorageStopHook": {
+    "summary": "共有ストレージスコープ削除時に呼ばれる停止フックを登録します。戻り値は登録解除関数です。"
+  },
+  "devices-storage.resetStorageScope": {
+    "summary": "Web Locks・BroadcastChannel・localStorage ゲートを用いて全タブの関連ウィンドウとセッションを停止し、指定スコープの永続データを消去します。"
+  },
+  "browser-runtime.TxunRuntimeApi": {
+    "summary": "ローカルサイトの二重隔離サンドボックス内に公開される専用ブリッジ（window.txun）。",
+    "members": {
+      "version": "ランタイムブリッジのプロトコルバージョン（'1'）。",
+      "location": "現在の仮想ローカルアドレスおよび正規化パス情報。",
+      "storage": "サイト単位に隔離された非同期キーバリュー永続データブリッジ。",
+      "files": "Core の共通ファイルダイアログを介した明示的なファイル選択・保存ブリッジ。"
+    }
+  },
+  "browser-runtime.TxunLocationInfo": {
+    "summary": "window.txun.location が公開する読み取り専用の仮想ロケーション情報。",
+    "members": {
+      "virtualUrl": "txun://local/... 形式の完全な仮想サイトアドレス。",
+      "pathname": "サイトルート基準の正規化パス（例: /index.html）。",
+      "search": "先頭 ? を含むクエリ文字列。",
+      "hash": "先頭 # を含むハッシュフラグメント。",
+      "siteId": "正規化済みのサイト識別子（local:<mountId>:<rootPath>）。",
+      "href": "サイト内相対の結合文字列（pathname + search + hash）。"
+    }
+  },
+  "browser-runtime.TxunStorageBridge": {
+    "summary": "useAppStorage のサイト別名前空間へ MessageChannel 経由でアクセスする専用永続データブリッジ（1 キー最大 2 MiB・サイト合計 16 MiB・最大 1,000 キーを排他ロック下で原子的判定）。標準 localStorage との完全互換は保証しません。",
+    "members": {
+      "getItem": "指定キーの文字列値を取得します。存在しない場合は null。",
+      "setItem": "指定キーに文字列値を保存します。セッション失効・削除中は SecurityError/AbortError、1 キー 2 MiB・サイト合計 16 MiB・1,000 キー超過時は QuotaExceededError で拒否されます。",
+      "removeItem": "指定キーのレコードを削除します。",
+      "clear": "このサイトの永続データをすべて削除します。",
+      "keys": "保存済みキーの一覧を返します。",
+      "usage": "このサイトの論理使用量（バイト）を返します。"
+    }
+  },
+  "browser-runtime.TxunFilesBridge": {
+    "summary": "Core の共通ファイルダイアログを通じて利用者の明示操作でファイルを選択・保存するブリッジ。",
+    "members": {
+      "pickFiles": "利用者が選択したファイルの内容スナップショット配列を返します。キャンセル時は空配列。",
+      "saveFile": "保存ダイアログを開き、確定された先へファイルを書き込みます。"
+    }
+  },
+  "browser-runtime.TxunPickedFile": {
+    "summary": "window.txun.files.pickFiles() で読み取られたファイルスナップショット。",
+    "members": {
+      "name": "ファイル名。",
+      "type": "MIME タイプ。",
+      "size": "バイト長。",
+      "lastModified": "最終更新時刻（UNIX ミリ秒）。",
+      "bytes": "生バイト配列（Uint8Array）。",
+      "text": "UTF-8 文字列としてデコードして返します。",
+      "arrayBuffer": "新しい ArrayBuffer のコピーを返します。"
+    }
+  },
+  "browser-runtime.TxunPickFilesOptions": {
+    "summary": "window.txun.files.pickFiles() に渡す選択オプション。",
+    "members": {
+      "multiple": "複数ファイル選択を許可するかどうか。",
+      "extensions": "選択対象とする拡張子一覧（ドットなし）。",
+      "title": "ダイアログに表示するタイトル。"
+    }
+  },
+  "browser-runtime.TxunSaveFileOptions": {
+    "summary": "window.txun.files.saveFile() に渡す保存オプション。",
+    "members": {
+      "suggestedName": "初期ファイル名候補。",
+      "content": "保存する文字列またはバイナリデータ。",
+      "mimeType": "コンテンツの MIME タイプ。",
+      "extensions": "許可する拡張子一覧。",
+      "title": "ダイアログに表示するタイトル。"
+    }
+  },
+  "browser-runtime.TxunSaveFileResult": {
+    "summary": "window.txun.files.saveFile() の結果。",
+    "members": {
+      "saved": "保存が完了した場合は true、キャンセル時は false。",
+      "name": "保存されたファイル名。",
+      "bytes": "書き込んだバイト数。"
+    }
+  },
+  "browser-runtime.VirtualSiteMode": {
+    "summary": "ローカルサイトの配信モード。static は通常配信、spa はページ遷移要求のみサイトのエントリー HTML（entryPage、既定 /index.html）へフォールバックし、欠落した静的資産は 404 を返します。"
   }
 }

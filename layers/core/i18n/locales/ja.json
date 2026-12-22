@@ -78,7 +78,9 @@
         "folder_delete": "削除",
         "add_to_folder": "フォルダーに追加",
         "remove_from_folder": "フォルダーから削除",
-        "open": "開く"
+        "open": "開く",
+        "pin_to_taskbar": "タスクバーにピン留め",
+        "unpin_from_taskbar": "タスクバーからピン留め解除"
       },
       "virtualDesktop": {
         "title": "仮想デスクトップ",

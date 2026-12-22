@@ -22,6 +22,9 @@
         { "name": "useLauncher", "kind": "composable", "file": "layers/core/app/composables/useLauncher.ts" },
         { "name": "useSpotlight", "kind": "composable", "file": "layers/core/app/composables/useSpotlight.ts" },
         { "name": "AppMeta", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "AppPermissionSummary", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "AppExtraStorageScope", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
+        { "name": "AppStorageDescriptor", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
         { "name": "WindowState", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
         { "name": "VirtualDesktop", "kind": "interface", "file": "layers/core/app/stores/desktop.ts" },
         { "name": "AppIconColor", "kind": "type", "file": "layers/core/app/stores/desktop.ts" },
@@ -168,12 +171,15 @@
         "en": "Devices & State Persistence"
       },
       "description": {
-        "ja": "IndexedDB 永続化ストレージ、Bluetooth/HID/Serial/Gamepad・カメラデバイスストア、PWA インストール連携。",
-        "en": "IndexedDB persistence storage, Bluetooth/HID/Serial/Gamepad and camera device stores, and PWA install integration."
+        "ja": "IndexedDB 永続化ストレージ、共有スコープ削除・排他制御、ハードウェアデバイスストア、PWA インストール連携。",
+        "en": "IndexedDB persistence storage, shared storage-scope reset and exclusion, hardware device stores, and PWA install integration."
       },
       "symbols": [
         { "name": "useAppStorage", "kind": "composable", "file": "layers/core/app/composables/useAppStorage.ts" },
         { "name": "onStorageClear", "kind": "function", "file": "layers/core/app/composables/useAppStorage.ts" },
+        { "name": "StorageStopHook", "kind": "type", "file": "layers/core/app/utils/app-reset.ts" },
+        { "name": "registerStorageStopHook", "kind": "function", "file": "layers/core/app/utils/app-reset.ts" },
+        { "name": "resetStorageScope", "kind": "function", "file": "layers/core/app/utils/app-reset.ts" },
         { "name": "useThumbnail", "kind": "composable", "file": "layers/core/app/composables/useThumbnail.ts" },
         { "name": "useDesktopStorage", "kind": "composable", "file": "layers/core/app/composables/useDesktopStorage.ts" },
         { "name": "useDeviceStore", "kind": "store", "file": "layers/core/app/stores/device.ts" },
@@ -215,6 +221,28 @@
         { "name": "DesktopEditableContextMenu", "kind": "component", "file": "layers/core/app/components/desktop/DesktopEditableContextMenu.vue" },
         { "name": "DesktopTaskBar", "kind": "component", "file": "layers/core/app/components/desktop/TaskBar.vue" },
         { "name": "DesktopAppLauncher", "kind": "component", "file": "layers/core/app/components/desktop/AppLauncher.vue" }
+      ]
+    },
+    {
+      "id": "browser-runtime",
+      "title": {
+        "ja": "Browser ランタイム API",
+        "en": "Browser Runtime API"
+      },
+      "description": {
+        "ja": "ローカル Web サイトの二重隔離サンドボックス内に公開される window.txun 専用ブリッジ（location・storage・files）の型定義。",
+        "en": "Type contracts for the window.txun bridge (location, storage, files) exposed inside local website double-nested opaque sandboxes."
+      },
+      "symbols": [
+        { "name": "TxunRuntimeApi", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunLocationInfo", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunStorageBridge", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunFilesBridge", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunPickedFile", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunPickFilesOptions", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunSaveFileOptions", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "TxunSaveFileResult", "kind": "interface", "file": "layers/browser/app/types/runtime.ts" },
+        { "name": "VirtualSiteMode", "kind": "type", "file": "layers/browser/app/types/runtime.ts" }
       ]
     }
   ]

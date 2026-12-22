@@ -20,6 +20,8 @@
     "./stores/filesystem": "./app/stores/filesystem.ts",
     "./composables/useWindowCloseGuard": "./app/composables/useWindowCloseGuard.ts",
     "./filesystem-version": "./app/utils/filesystem-version.ts",
+    "./app-reset": "./app/utils/app-reset.ts",
+    "./reset-gate": "./app/utils/reset-gate.ts",
     "./components/IsolatedHtmlPreview": "./app/components/IsolatedHtmlPreview.vue"
   },
   "peerDependencies": {

@@ -22,6 +22,8 @@ Settings first blocks new launches of the target app across all tabs. During pre
 
 After all tabs confirm closure, app writes are blocked. The namespace lock and IndexedDB transaction coordinate clearing and advancing the generation. Late writes from old handles reject with AbortError. Keep the handle acquired before starting work and never replay old results with a new handle. Reset runtime state in onStorageClear. If the initiating tab exits, peers check the committed generation after lock release before re-enabling launches. Low-level clear() clears only its area and does not run guards.
 
+For storage scopes shared across multiple apps (such as Browser and standalone Web Apps), use `resetStorageScope(desktop, scopeId, relatedAppIds)` together with `registerStorageStopHook(hook)` to stop related windows and runtime sessions across tabs before clearing. See [Web App Registration and Execution](../guide/web-apps.md#permissions-and-shared-storage).
+
 <a id="hardware-devices"></a>
 ## Hardware Devices, Camera & PWA APIs
 

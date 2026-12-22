@@ -41,5 +41,6 @@ import type { FileRef } from '@txun/core/stores/filesystem'
 - [Intent システム](./intent.md#url-patterns) — `useIntent`, `useAppIntent`, `useIntentStore`, `IntentRule`, `IntentUrlCondition`
 - [ダイアログ](./dialogs.md#window-dialog) — `useWindowDialog`, `useFileDialog`, ストア・オプション型
 - [通知・クリップボード](./notifications-clipboard.md#notifications) — `useDesktopNotification`, `useClipboard`, `useClipboardStore`
-- [デバイス・状態保存](./devices-storage.md#desktop-storage) — `useAppStorage`, `useDeviceStore`, `useCameraStore`, `usePwaInstall`
+- [デバイス・状態保存](./devices-storage.md#desktop-storage) — `useAppStorage`, `resetStorageScope`, `registerStorageStopHook`, `useDeviceStore`, `useCameraStore`, `usePwaInstall`
 - [共通コンポーネント](./components.md#desktop-shell) — `DesktopShell`, `DesktopAppWindow`, `DesktopWindowDialog`, `DesktopFileDialog`, `DesktopIntentChooser` 他
+- [Browser ランタイム API](./browser-runtime.md#overview) — `window.txun`（`TxunRuntimeApi`, `TxunLocationInfo`, `TxunStorageBridge`, `TxunFilesBridge`）
